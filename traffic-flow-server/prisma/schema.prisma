@@ -1,0 +1,23 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id          String   @id @default(uuid())
+  name        String
+  email       String   @unique
+  passwordHash String
+  role        String   @default("Urban Intelligence Operator")
+  plan        String   @default("Pro Member")
+  avatar      String   @default("https://i.pravatar.cc/120?img=8")
+  mapStyle    String   @default("Vector Terrain")
+  pushNotifs  Boolean  @default(true)
+  delayThresh Int      @default(15)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
