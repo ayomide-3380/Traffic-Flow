@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   AlertCircle,
   AlertTriangle,
@@ -90,6 +90,8 @@ export default function TrafficReports() {
 
 function MainArea() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const initialSearch = searchParams.get('search') ?? ''
 
   const [reports, setReports] = useState<ApiReport[]>([])
   const [summaryMap, setSummaryMap] = useState<Record<string, ReportStatus>>({})
@@ -100,7 +102,7 @@ function MainArea() {
   const [statusFilter, setStatusFilter] = useState<'All' | ReportStatus>('All')
   const [typeFilter, setTypeFilter] = useState<'All' | IncidentType>('All')
   const [severityFilter, setSeverityFilter] = useState<'All' | Severity>('All')
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useState(initialSearch)
 
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [updatingStatus, setUpdatingStatus] = useState(false)
@@ -159,15 +161,17 @@ function MainArea() {
     let cancelled = false
     const seq = ++requestSeqRef.current
 
-    getReports()
+    getReports(initialSearch.trim() ? { search: initialSearch.trim() } : {})
       .then(data => {
         if (cancelled || requestSeqRef.current !== seq) return
         setReports(data)
-        const nextMap: Record<string, ReportStatus> = {}
-        for (const item of data) {
-          nextMap[item.id] = item.status
+        if (!initialSearch.trim()) {
+          const nextMap: Record<string, ReportStatus> = {}
+          for (const item of data) {
+            nextMap[item.id] = item.status
+          }
+          setSummaryMap(nextMap)
         }
-        setSummaryMap(nextMap)
         setError(null)
         setLoading(false)
       })
@@ -188,7 +192,7 @@ function MainArea() {
         window.clearTimeout(searchTimerRef.current)
       }
     }
-  }, [])
+  }, [initialSearch])
 
   const { status: realtimeStatus } = useRealtime({
     'report:created': incoming => {

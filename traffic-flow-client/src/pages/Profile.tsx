@@ -19,17 +19,20 @@ import { useTheme } from '../context/theme'
 import { usePageMeta } from '../hooks/usePageMeta'
 import {
   ApiError,
-  clearAuth,
   getMe,
   getToken,
-  setStoredUser,
   updateMe,
   type ApiUser,
   type MapStyle,
   type UpdateMePayload,
 } from '../lib/api'
 
-const PRAVATAR_FALLBACK = 'https://i.pravatar.cc/120?img=8'
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return 'U'
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
+}
 
 function normalizeMapStyle(style: string): MapStyleOption {
   if (style === 'Satellite' || style === 'Standard') return style
@@ -70,7 +73,7 @@ export default function Profile() {
 function MainArea() {
   const navigate = useNavigate()
   const { theme, toggleTheme } = useTheme()
-  const { profile, updateProfile } = useAppState()
+  const { user: contextUser, setUser, clearUser } = useAppState()
 
   const [serverUser, setServerUser] = useState<ApiUser | null>(null)
   const [loading, setLoading] = useState(true)
@@ -94,19 +97,9 @@ function MainArea() {
       setDraftMapStyle(normalizedStyle)
       setDraftPushNotifs(user.pushNotifs)
       setDraftDelayThresh(user.delayThresh)
-      setStoredUser(user)
-      updateProfile({
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        avatar: user.avatar || PRAVATAR_FALLBACK,
-        plan: user.plan === 'Premium Fleet' ? 'Premium Fleet' : 'Pro Member',
-        mapStyle: normalizedStyle,
-        pushNotifs: user.pushNotifs,
-        delayThresh: user.delayThresh,
-      })
+      setUser(user)
     },
-    [updateProfile],
+    [setUser],
   )
 
   useEffect(() => {
@@ -213,13 +206,13 @@ function MainArea() {
   }
 
   function handleSignOut() {
-    clearAuth()
+    clearUser()
     navigate('/login')
   }
 
-  const displayAvatar = serverUser?.avatar || profile.avatar || PRAVATAR_FALLBACK
-  const displayEmail = serverUser?.email || profile.email
-  const displayPlan = serverUser?.plan || profile.plan
+  const displayAvatar = serverUser?.avatar || contextUser?.avatar || ''
+  const displayEmail = serverUser?.email || contextUser?.email || ''
+  const displayName = draftName || serverUser?.name || contextUser?.name || ''
 
   return (
     <div className="flex-1 overflow-y-auto p-6">
@@ -270,11 +263,17 @@ function MainArea() {
           {/* Left: User card */}
           <div className="bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-2xl p-8 flex flex-col items-center text-center">
             <div className="relative mb-4">
-              <img
-                src={displayAvatar}
-                alt="Profile avatar"
-                className="w-28 h-28 rounded-full object-cover ring-4 ring-[#E2E8F0] dark:ring-[#334155]"
-              />
+              {displayAvatar ? (
+                <img
+                  src={displayAvatar}
+                  alt={displayName || 'Profile avatar'}
+                  className="w-28 h-28 rounded-full object-cover ring-4 ring-[#E2E8F0] dark:ring-[#334155]"
+                />
+              ) : (
+                <div className="w-28 h-28 rounded-full bg-[#2563EB] text-white text-3xl font-bold flex items-center justify-center ring-4 ring-[#E2E8F0] dark:ring-[#334155]">
+                  {getInitials(displayName)}
+                </div>
+              )}
               <div className="absolute bottom-1 right-1 w-5 h-5 rounded-full bg-[#22C55E] border-2 border-white dark:border-[#1E293B]" />
             </div>
 
@@ -337,27 +336,11 @@ function MainArea() {
               </div>
             )}
 
-            <span className="text-xs font-semibold text-[#2563EB] bg-blue-50 dark:bg-blue-900/30 px-3 py-1 rounded-full mb-6 mt-1">
-              {displayPlan}
-            </span>
-
-            <div className="flex gap-8 mb-6 w-full justify-center">
-              <div>
-                <p className="text-2xl font-bold text-[#0F172A] dark:text-[#F8FAFC]">{profile.milesLogged}</p>
-                <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-0.5">Miles Logged</p>
-              </div>
-              <div className="w-px bg-[#E2E8F0] dark:bg-[#334155]" />
-              <div>
-                <p className="text-2xl font-bold text-[#0F172A] dark:text-[#F8FAFC]">{profile.routesSaved}</p>
-                <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-0.5">Routes Saved</p>
-              </div>
-            </div>
-
             <button
               type="button"
               onClick={() => (editMode ? void handleSave() : setEditMode(true))}
               disabled={saving}
-              className="w-full border border-[#E2E8F0] dark:border-[#334155] text-[#0F172A] dark:text-[#F8FAFC] font-semibold py-2.5 rounded-xl text-sm hover:bg-[#F8FAFC] dark:hover:bg-[#334155] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className="w-full mt-4 border border-[#E2E8F0] dark:border-[#334155] text-[#0F172A] dark:text-[#F8FAFC] font-semibold py-2.5 rounded-xl text-sm hover:bg-[#F8FAFC] dark:hover:bg-[#334155] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
               {editMode ? (saving ? 'Saving...' : 'Save Name') : 'Edit Name'}
             </button>

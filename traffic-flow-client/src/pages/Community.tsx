@@ -13,10 +13,12 @@ import {
   Send,
   ThumbsDown,
   ThumbsUp,
+  User,
   X,
 } from 'lucide-react'
 import { Layout } from '../components/Layout'
 import { LiveStatusBadge } from '../components/LiveStatusBadge'
+import { useAppState } from '../context/appState'
 import { usePageMeta } from '../hooks/usePageMeta'
 import { useRealtime } from '../hooks/useRealtime'
 import {
@@ -25,7 +27,6 @@ import {
   createReport,
   getComments,
   getReports,
-  getStoredUser,
   getToken,
   voteReport,
   type ApiComment,
@@ -37,7 +38,12 @@ import {
 import { SEVERITY_STYLES, TYPE_CONFIG } from '../utils/incidentMeta'
 import { formatRelativeTime } from '../utils/time'
 
-const PRAVATAR_FALLBACK = 'https://i.pravatar.cc/120?img=8'
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return 'U'
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
+}
 
 const FILTER_TABS: { label: string; type: 'All' | IncidentType }[] = [
   { label: 'All',          type: 'All'          },
@@ -61,8 +67,8 @@ export default function Community() {
 
 function MainArea() {
   const navigate = useNavigate()
-  const storedUser = getStoredUser()
-  const isAuthenticated = Boolean(getToken())
+  const { user: currentUser } = useAppState()
+  const isAuthenticated = Boolean(currentUser && getToken())
 
   const [reports, setReports] = useState<ApiReport[]>([])
   const [loading, setLoading] = useState(true)
@@ -553,7 +559,7 @@ function MainArea() {
                 const isLoadingComments = Boolean(loadingComments[report.id])
                 const threadError = commentErrors[report.id]
                 const authorName = report.author?.name ?? 'Community Reporter'
-                const authorAvatar = report.author?.avatar || PRAVATAR_FALLBACK
+                const authorAvatar = report.author?.avatar ?? ''
 
                 return (
                   <div
@@ -604,11 +610,17 @@ function MainArea() {
                     </p>
 
                     <div className="flex items-center gap-2 mb-4">
-                      <img
-                        src={authorAvatar}
-                        alt={authorName}
-                        className="w-5 h-5 rounded-full object-cover ring-1 ring-[#E2E8F0] dark:ring-[#334155]"
-                      />
+                      {authorAvatar ? (
+                        <img
+                          src={authorAvatar}
+                          alt={authorName}
+                          className="w-5 h-5 rounded-full object-cover ring-1 ring-[#E2E8F0] dark:ring-[#334155]"
+                        />
+                      ) : (
+                        <span className="w-5 h-5 rounded-full bg-[#2563EB]/15 text-[#2563EB] text-[9px] font-bold flex items-center justify-center">
+                          {getInitials(authorName)}
+                        </span>
+                      )}
                       <span className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
                         Reported by <span className="font-medium text-[#0F172A] dark:text-[#F8FAFC]">{authorName}</span>
                       </span>
@@ -683,11 +695,17 @@ function MainArea() {
                           ) : (
                             (reportComments ?? []).map(c => (
                               <div key={c.id} className="flex items-start gap-2.5">
-                                <img
-                                  src={c.avatar || PRAVATAR_FALLBACK}
-                                  alt={c.author}
-                                  className="w-7 h-7 rounded-full object-cover shrink-0 ring-1 ring-[#E2E8F0] dark:ring-[#334155]"
-                                />
+                                {c.avatar ? (
+                                  <img
+                                    src={c.avatar}
+                                    alt={c.author}
+                                    className="w-7 h-7 rounded-full object-cover shrink-0 ring-1 ring-[#E2E8F0] dark:ring-[#334155]"
+                                  />
+                                ) : (
+                                  <span className="w-7 h-7 rounded-full bg-[#2563EB]/15 text-[#2563EB] text-[10px] font-bold flex items-center justify-center shrink-0">
+                                    {getInitials(c.author)}
+                                  </span>
+                                )}
                                 <div className="flex-1 min-w-0">
                                   <div className="bg-[#F8FAFC] dark:bg-[#0F172A] rounded-xl px-3 py-2">
                                     <div className="flex items-center justify-between gap-2 mb-0.5">
@@ -709,11 +727,23 @@ function MainArea() {
                         </div>
 
                         <div className="flex items-center gap-2">
-                          <img
-                            src={storedUser?.avatar || PRAVATAR_FALLBACK}
-                            alt={storedUser?.name ?? 'Guest'}
-                            className="w-7 h-7 rounded-full object-cover shrink-0"
-                          />
+                          {currentUser ? (
+                            currentUser.avatar ? (
+                              <img
+                                src={currentUser.avatar}
+                                alt={currentUser.name}
+                                className="w-7 h-7 rounded-full object-cover shrink-0"
+                              />
+                            ) : (
+                              <span className="w-7 h-7 rounded-full bg-[#2563EB] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+                                {getInitials(currentUser.name)}
+                              </span>
+                            )
+                          ) : (
+                            <span className="w-7 h-7 rounded-full bg-[#F1F5F9] dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] text-[#64748B] dark:text-[#94A3B8] flex items-center justify-center shrink-0">
+                              <User size={13} />
+                            </span>
+                          )}
                           <div className="flex-1 flex items-center gap-2 bg-[#F8FAFC] dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded-xl px-3 py-2 focus-within:border-[#2563EB] transition-colors">
                             <input
                               type="text"

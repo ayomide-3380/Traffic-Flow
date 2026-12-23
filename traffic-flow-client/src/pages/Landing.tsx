@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import {
-  Bell, Settings, Search, Navigation, BarChart2,
-  AlertTriangle, TrendingUp, Monitor, Users, Clock,
-  Truck, Eye, Sun, Moon, Menu, X,
+  AlertTriangle, BarChart2, Clock, Eye, LogIn, Menu,
+  Monitor, Moon, Navigation, Search, Settings, Sun,
+  TrendingUp, Truck, User, Users, X,
 } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useTheme } from '../context/theme'
@@ -119,8 +119,7 @@ export default function Landing() {
 }
 
 function Navbar({ theme, toggleTheme }: { theme: string; toggleTheme: () => void }) {
-  const { profile, notifications } = useAppState()
-  const unreadCount = notifications.filter(n => !n.read).length
+  const { user } = useAppState()
 
   const NAV_LINKS = [
     { label: 'Dashboard',     to: '/dashboard' },
@@ -158,33 +157,45 @@ function Navbar({ theme, toggleTheme }: { theme: string; toggleTheme: () => void
             {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
           </button>
 
-          <Link
-            to="/reports"
-            className="relative hidden sm:block p-2 rounded-full text-gray-300 hover:text-white hover:bg-white/10 transition-all"
-            aria-label="Notifications"
-            title="View live reports"
-          >
-            <Bell size={18} />
-            {unreadCount > 0 && (
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#EF4444]" />
-            )}
-          </Link>
-          <Link
-            to="/profile"
-            className="hidden sm:block p-2 rounded-full text-gray-300 hover:text-white hover:bg-white/10 transition-all"
-            aria-label="Settings"
-            title="Profile & Settings"
-          >
-            <Settings size={18} />
-          </Link>
-
-          <Link
-            to="/dashboard"
-            title={`Open Dashboard (${profile.name})`}
-            className="w-8 h-8 rounded-full bg-[#2563EB] hover:bg-blue-500 flex items-center justify-center text-xs font-bold text-white mx-1 transition-colors"
-          >
-            {profile.name.charAt(0).toUpperCase() || 'A'}
-          </Link>
+          {user ? (
+            <>
+              <Link
+                to="/profile"
+                className="hidden sm:block p-2 rounded-full text-gray-300 hover:text-white hover:bg-white/10 transition-all"
+                aria-label="Settings"
+                title="Profile & Settings"
+              >
+                <Settings size={18} />
+              </Link>
+              <Link
+                to="/profile"
+                title={user.name}
+                className="w-8 h-8 rounded-full bg-[#2563EB] hover:bg-blue-500 flex items-center justify-center text-xs font-bold text-white mx-1 transition-colors overflow-hidden"
+              >
+                {user.avatar ? (
+                  <img src={user.avatar} alt={user.name} className="w-full h-full object-cover" />
+                ) : (
+                  user.name.trim().charAt(0).toUpperCase() || 'U'
+                )}
+              </Link>
+            </>
+          ) : (
+            <div className="flex items-center gap-1.5 mx-1">
+              <span
+                className="w-8 h-8 rounded-full bg-white/10 border border-white/20 flex items-center justify-center text-gray-200"
+                aria-hidden="true"
+              >
+                <User size={15} />
+              </span>
+              <Link
+                to="/login"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-xs font-semibold text-white transition-colors whitespace-nowrap"
+              >
+                <LogIn size={13} />
+                Sign in
+              </Link>
+            </div>
+          )}
 
           <button
             onClick={() => setMenuOpen(prev => !prev)}
@@ -218,7 +229,6 @@ function Navbar({ theme, toggleTheme }: { theme: string; toggleTheme: () => void
 
 function Hero({ query, setQuery }: { query: string; setQuery: (v: string) => void }) {
   const navigate = useNavigate()
-  const { reports } = useAppState()
 
   function handleNavigate(e?: React.FormEvent) {
     if (e) e.preventDefault()
@@ -250,9 +260,9 @@ function Hero({ query, setQuery }: { query: string; setQuery: (v: string) => voi
               <span className="text-2xl">🚦</span>
               <div>
                 <p className="text-white font-semibold text-sm leading-tight">
-                  {reports.filter(r => r.status !== 'Resolved').length + 14} Traffic Alerts
+                  Traffic Alerts
                 </p>
-                <p className="text-gray-400 text-xs mt-0.5">Live incidents nearby</p>
+                <p className="text-gray-400 text-xs mt-0.5">Live incidents feed</p>
               </div>
             </div>
           </Link>
@@ -298,27 +308,22 @@ function Hero({ query, setQuery }: { query: string; setQuery: (v: string) => voi
             </button>
           </form>
 
-          {/* Route map preview */}
+          {/* Route planner shortcut */}
           <div className="max-w-xl mx-auto mb-6 sm:mb-8">
             <Link
-              to="/route-planner?origin=Bodija&dest=Dugbe"
+              to="/route-planner"
               className="bg-white/[0.07] hover:bg-white/[0.11] backdrop-blur-md border border-white/[0.12] rounded-xl px-4 sm:px-5 py-3 flex items-center justify-between gap-3 transition-colors"
             >
               <div className="flex items-center gap-3 min-w-0">
-                <div className="flex flex-col items-center gap-[3px] shrink-0">
-                  <span className="w-2 h-2 rounded-full bg-[#2563EB]" />
-                  <span className="w-px h-4 bg-gray-500/60" />
-                  <span className="w-2 h-2 rounded-full bg-[#22C55E]" />
+                <div className="w-8 h-8 rounded-lg bg-[#2563EB]/20 flex items-center justify-center shrink-0">
+                  <Navigation size={15} className="text-[#60A5FA]" />
                 </div>
                 <div className="text-left min-w-0">
-                  <p className="text-white text-sm font-semibold leading-tight truncate">Bodija → Dugbe</p>
-                  <p className="text-gray-400 text-xs mt-0.5">25 mins · 18.4 km</p>
+                  <p className="text-white text-sm font-semibold leading-tight truncate">Plan a route</p>
+                  <p className="text-gray-400 text-xs mt-0.5">Preview origin and destination on the map</p>
                 </div>
               </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <span className="w-2 h-2 rounded-full bg-[#22C55E]" />
-                <span className="text-[#22C55E] text-xs font-medium">Fastest Route</span>
-              </div>
+              <span className="text-[#60A5FA] text-xs font-semibold shrink-0">Open →</span>
             </Link>
           </div>
 
@@ -341,9 +346,9 @@ function Hero({ query, setQuery }: { query: string; setQuery: (v: string) => voi
               <span className="text-2xl">📍</span>
               <div>
                 <p className="text-white font-semibold text-sm leading-tight">
-                  {reports.length + 137} Active Reports
+                  Community Watch
                 </p>
-                <p className="text-gray-400 text-xs mt-0.5">Community-verified</p>
+                <p className="text-gray-400 text-xs mt-0.5">Verified live reports</p>
               </div>
             </div>
           </Link>

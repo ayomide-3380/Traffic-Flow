@@ -1,8 +1,8 @@
-import { useState, useRef, useEffect } from 'react'
-import { Search, Bell, Settings, Sun, Moon, Menu, CheckCheck } from 'lucide-react'
-import { useTheme } from '../context/theme'
+import { useState } from 'react'
+import { LogIn, Menu, Moon, Search, Settings, Sun, User } from 'lucide-react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAppState } from '../context/appState'
-import { useLocation, useNavigate, Link } from 'react-router-dom'
+import { useTheme } from '../context/theme'
 
 const TOP_NAV = [
   { label: 'Dashboard', to: '/dashboard' },
@@ -11,35 +11,28 @@ const TOP_NAV = [
   { label: 'Community', to: '/community' },
 ]
 
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return 'U'
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
+}
+
 export function Navbar({ setSidebarOpen }: {
   setSidebarOpen: (v: boolean) => void
 }) {
   const { theme, toggleTheme } = useTheme()
-  const { notifications, profile, markAllNotificationsRead, markNotificationRead } = useAppState()
+  const { user } = useAppState()
   const location = useLocation()
   const navigate = useNavigate()
 
   const [searchQuery, setSearchQuery] = useState('')
-  const [notifOpen, setNotifOpen] = useState(false)
-  const notifRef = useRef<HTMLDivElement>(null)
-
-  const unreadCount = notifications.filter(n => !n.read).length
-
-  useEffect(() => {
-    function handleOutside(e: MouseEvent) {
-      if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
-        setNotifOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', handleOutside)
-    return () => document.removeEventListener('mousedown', handleOutside)
-  }, [])
+  const [avatarFailed, setAvatarFailed] = useState(false)
 
   function handleSearchSubmit(e: React.FormEvent) {
     e.preventDefault()
     const q = searchQuery.trim()
-    if (!q) return
-    navigate(`/route-planner?dest=${encodeURIComponent(q)}`)
+    navigate(q ? `/reports?search=${encodeURIComponent(q)}` : '/reports')
     setSearchQuery('')
   }
 
@@ -62,8 +55,8 @@ export function Navbar({ setSidebarOpen }: {
           type="text"
           value={searchQuery}
           onChange={e => setSearchQuery(e.target.value)}
-          placeholder="Search coordinates, routes..."
-          aria-label="Search coordinates or routes"
+          placeholder="Search traffic reports..."
+          aria-label="Search traffic reports"
           className="bg-transparent text-sm text-[#0F172A] dark:text-[#F8FAFC] placeholder-[#94A3B8] outline-none flex-1 min-w-0"
         />
       </form>
@@ -92,7 +85,7 @@ export function Navbar({ setSidebarOpen }: {
 
       <div className="flex-1" />
 
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-1.5">
         <button
           onClick={toggleTheme}
           className="p-2 rounded-lg text-[#64748B] dark:text-[#94A3B8] hover:bg-[#F1F5F9] dark:hover:bg-[#1E293B] transition-colors"
@@ -102,92 +95,57 @@ export function Navbar({ setSidebarOpen }: {
           {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
         </button>
 
-        {/* Notifications dropdown */}
-        <div className="relative" ref={notifRef}>
-          <button
-            onClick={() => setNotifOpen(prev => !prev)}
-            className="relative p-2 rounded-lg text-[#64748B] dark:text-[#94A3B8] hover:bg-[#F1F5F9] dark:hover:bg-[#1E293B] transition-colors"
-            aria-label="Notifications"
-          >
-            <Bell size={18} />
-            {unreadCount > 0 && (
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#EF4444] ring-2 ring-white dark:ring-[#111827]" />
-            )}
-          </button>
+        {user ? (
+          <>
+            <Link
+              to="/profile"
+              className="p-2 rounded-lg text-[#64748B] dark:text-[#94A3B8] hover:bg-[#F1F5F9] dark:hover:bg-[#1E293B] transition-colors"
+              aria-label="Settings"
+              title="Account Settings"
+            >
+              <Settings size={18} />
+            </Link>
 
-          {notifOpen && (
-            <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-2xl shadow-2xl overflow-hidden z-50 animate-scale-in">
-              <div className="flex items-center justify-between px-4 py-3 border-b border-[#E2E8F0] dark:border-[#334155]">
-                <span className="text-xs font-bold text-[#0F172A] dark:text-[#F8FAFC] uppercase tracking-wider">
-                  Alerts ({unreadCount} unread)
+            <Link
+              to="/profile"
+              aria-label="Open profile"
+              title={user.name}
+              className="ml-1 flex items-center gap-2 rounded-full pr-2 hover:bg-[#F1F5F9] dark:hover:bg-[#1E293B] transition-colors"
+            >
+              {user.avatar && !avatarFailed ? (
+                <img
+                  src={user.avatar}
+                  alt={user.name}
+                  onError={() => setAvatarFailed(true)}
+                  className="w-8 h-8 rounded-full object-cover ring-2 ring-[#E2E8F0] dark:ring-[#334155]"
+                />
+              ) : (
+                <span className="w-8 h-8 rounded-full bg-[#2563EB] text-white text-xs font-bold flex items-center justify-center">
+                  {getInitials(user.name)}
                 </span>
-                {unreadCount > 0 && (
-                  <button
-                    onClick={markAllNotificationsRead}
-                    className="flex items-center gap-1 text-[11px] font-semibold text-[#2563EB] hover:underline"
-                  >
-                    <CheckCheck size={12} />
-                    Mark all read
-                  </button>
-                )}
-              </div>
-              <div className="max-h-72 overflow-y-auto divide-y divide-[#E2E8F0] dark:divide-[#334155]">
-                {notifications.map(n => (
-                  <button
-                    key={n.id}
-                    onClick={() => {
-                      markNotificationRead(n.id)
-                      setNotifOpen(false)
-                      if (n.route) navigate(n.route)
-                    }}
-                    className={`w-full text-left px-4 py-3 hover:bg-[#F8FAFC] dark:hover:bg-[#0F172A]/60 transition-colors flex items-start gap-2.5 ${
-                      !n.read ? 'bg-blue-50/50 dark:bg-blue-900/10' : ''
-                    }`}
-                  >
-                    <span
-                      className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${
-                        n.read ? 'bg-[#94A3B8]/40' : 'bg-[#2563EB]'
-                      }`}
-                    />
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC] truncate">
-                          {n.title}
-                        </p>
-                        <span className="text-[10px] text-[#94A3B8] shrink-0">{n.time}</span>
-                      </div>
-                      <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] mt-0.5 line-clamp-2">
-                        {n.detail}
-                      </p>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-
-        <button
-          onClick={() => navigate('/profile')}
-          className="p-2 rounded-lg text-[#64748B] dark:text-[#94A3B8] hover:bg-[#F1F5F9] dark:hover:bg-[#1E293B] transition-colors"
-          aria-label="Settings"
-          title="Account Settings"
-        >
-          <Settings size={18} />
-        </button>
-
-        <button
-          onClick={() => navigate('/profile')}
-          aria-label="Open profile"
-          title={profile.name}
-          className="ml-1 rounded-full focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
-        >
-          <img
-            src={profile.avatar}
-            alt={profile.name}
-            className="w-8 h-8 rounded-full object-cover ring-2 ring-[#E2E8F0] dark:ring-[#334155] cursor-pointer hover:ring-[#2563EB] transition-all"
-          />
-        </button>
+              )}
+              <span className="hidden sm:inline text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC] max-w-[120px] truncate">
+                {user.name}
+              </span>
+            </Link>
+          </>
+        ) : (
+          <div className="flex items-center gap-1.5 ml-1">
+            <span
+              className="w-8 h-8 rounded-full bg-[#F1F5F9] dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] flex items-center justify-center text-[#64748B] dark:text-[#94A3B8]"
+              aria-hidden="true"
+            >
+              <User size={16} />
+            </span>
+            <Link
+              to="/login"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-xs font-semibold text-white transition-colors whitespace-nowrap"
+            >
+              <LogIn size={13} />
+              Sign in
+            </Link>
+          </div>
+        )}
       </div>
     </header>
   )

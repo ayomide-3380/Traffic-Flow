@@ -1,11 +1,17 @@
 import { useState } from 'react'
 import {
-  Map as MapIcon, Navigation, AlertTriangle, BarChart2, User,
-  HelpCircle, LogIn, LogOut, Sparkles, X, Check
+  AlertTriangle,
+  BarChart2,
+  HelpCircle,
+  LogIn,
+  LogOut,
+  Map as MapIcon,
+  Navigation,
+  User,
+  X,
 } from 'lucide-react'
-import { useNavigate, useLocation, Link } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAppState } from '../context/appState'
-import { clearAuth, getToken } from '../lib/api'
 
 const SIDEBAR_NAV = [
   { Icon: MapIcon,       label: 'Map View',        to: '/dashboard'     },
@@ -21,13 +27,9 @@ export function Sidebar({ sidebarOpen, setSidebarOpen }: {
 }) {
   const navigate = useNavigate()
   const location = useLocation()
-  const { profile, updateProfile } = useAppState()
+  const { user, clearUser } = useAppState()
 
-  const [showUpgrade, setShowUpgrade] = useState(false)
   const [showHelp, setShowHelp] = useState(false)
-
-  const isPremium = profile.plan === 'Premium Fleet'
-  const isLoggedIn = Boolean(getToken())
 
   return (
     <>
@@ -45,7 +47,7 @@ export function Sidebar({ sidebarOpen, setSidebarOpen }: {
           onClick={() => setSidebarOpen(false)}
           className="px-6 py-5 border-b border-[#E2E8F0] dark:border-[#334155] block hover:bg-[#F8FAFC]/50 dark:hover:bg-[#1E293B]/40 transition-colors"
         >
-          <p className="text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]">TrafficFlow Pro</p>
+          <p className="text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]">TrafficFlow</p>
           <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-0.5">Urban Intelligence</p>
         </Link>
 
@@ -75,25 +77,6 @@ export function Sidebar({ sidebarOpen, setSidebarOpen }: {
           })}
         </nav>
 
-        {/* Plan / Upgrade card */}
-        <div className="px-4 pb-3">
-          <div className="bg-[#F8FAFC] dark:bg-[#1E293B]/70 border border-[#E2E8F0] dark:border-[#334155] rounded-2xl p-3.5">
-            <div className="flex items-center gap-1.5 mb-2">
-              <span className="w-2 h-2 rounded-full bg-[#22C55E]" />
-              <span className="text-[11px] font-semibold text-[#22C55E]">
-                {isPremium ? 'Premium Fleet Active' : 'Pro Plan Active'}
-              </span>
-            </div>
-            <button
-              onClick={() => setShowUpgrade(true)}
-              className="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-semibold bg-[#2563EB] hover:bg-blue-700 text-white transition-colors"
-            >
-              <Sparkles size={13} />
-              {isPremium ? 'Manage Plan' : 'Upgrade to Premium'}
-            </button>
-          </div>
-        </div>
-
         <div className="p-4 border-t border-[#E2E8F0] dark:border-[#334155] space-y-1">
           <button
             onClick={() => setShowHelp(true)}
@@ -102,10 +85,10 @@ export function Sidebar({ sidebarOpen, setSidebarOpen }: {
             <HelpCircle size={16} />
             Help
           </button>
-          {isLoggedIn ? (
+          {user ? (
             <button
               onClick={() => {
-                clearAuth()
+                clearUser()
                 setSidebarOpen(false)
                 navigate('/login')
               }}
@@ -115,74 +98,17 @@ export function Sidebar({ sidebarOpen, setSidebarOpen }: {
               Sign Out
             </button>
           ) : (
-            <button
-              onClick={() => {
-                setSidebarOpen(false)
-                navigate('/login')
-              }}
+            <Link
+              to="/login"
+              onClick={() => setSidebarOpen(false)}
               className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-sm text-[#64748B] dark:text-[#94A3B8] hover:text-[#2563EB] hover:bg-[#EFF6FF] dark:hover:bg-[#1E293B] transition-colors"
             >
               <LogIn size={16} />
               Sign In
-            </button>
+            </Link>
           )}
         </div>
       </aside>
-
-      {/* Upgrade Modal */}
-      {showUpgrade && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-          <div className="bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-2xl max-w-md w-full p-6 shadow-2xl animate-scale-in">
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-2">
-                <Sparkles size={18} className="text-[#2563EB]" />
-                <h3 className="text-base font-bold text-[#0F172A] dark:text-[#F8FAFC]">
-                  TrafficFlow Premium Fleet
-                </h3>
-              </div>
-              <button
-                onClick={() => setShowUpgrade(false)}
-                aria-label="Close modal"
-                className="p-1 rounded-lg text-[#94A3B8] hover:bg-[#F1F5F9] dark:hover:bg-[#334155]"
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mb-4 leading-relaxed">
-              Unlock multi-stop fleet dispatch, predictive thermal forecasts up to 48 hours, and custom alert webhooks.
-            </p>
-            <ul className="space-y-2 mb-6">
-              {[
-                'Unlimited fleet vehicles & route exports',
-                'Sub-minute incident telemetry & anomaly alerts',
-                'Historical congestion CSV / JSON snapshots',
-              ].map(feat => (
-                <li key={feat} className="flex items-center gap-2 text-xs text-[#0F172A] dark:text-[#F8FAFC]">
-                  <Check size={14} className="text-[#22C55E] shrink-0" />
-                  {feat}
-                </li>
-              ))}
-            </ul>
-            <div className="flex gap-2">
-              <button
-                onClick={() => setShowUpgrade(false)}
-                className="flex-1 py-2.5 rounded-xl border border-[#E2E8F0] dark:border-[#334155] text-xs font-semibold text-[#64748B] dark:text-[#94A3B8] hover:bg-[#F8FAFC] dark:hover:bg-[#0F172A]"
-              >
-                Close
-              </button>
-              <button
-                onClick={() => {
-                  updateProfile({ plan: isPremium ? 'Pro Member' : 'Premium Fleet' })
-                  setShowUpgrade(false)
-                }}
-                className="flex-1 py-2.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-xs font-semibold text-white transition-colors"
-              >
-                {isPremium ? 'Switch to Pro Plan' : 'Activate Premium Preview'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Help Modal */}
       {showHelp && (
@@ -191,9 +117,9 @@ export function Sidebar({ sidebarOpen, setSidebarOpen }: {
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2">
                 <HelpCircle size={18} className="text-[#2563EB]" />
-                <h3 className="text-base font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                <h2 className="text-base font-bold text-[#0F172A] dark:text-[#F8FAFC]">
                   TrafficFlow Help &amp; Quick Guide
-                </h3>
+                </h2>
               </div>
               <button
                 onClick={() => setShowHelp(false)}
@@ -204,9 +130,9 @@ export function Sidebar({ sidebarOpen, setSidebarOpen }: {
               </button>
             </div>
             <div className="space-y-3 text-xs text-[#64748B] dark:text-[#94A3B8] mb-5">
-              <p><strong className="text-[#0F172A] dark:text-[#F8FAFC]">Top Search:</strong> Enter any destination or coordinates and press Enter to jump directly into Route Planning.</p>
-              <p><strong className="text-[#0F172A] dark:text-[#F8FAFC]">Community Watch:</strong> Submit incidents, vote on accuracy, and add live comments — reports automatically sync with Traffic Reports.</p>
-              <p><strong className="text-[#0F172A] dark:text-[#F8FAFC]">Profile Preferences:</strong> Theme, map style, and alert threshold settings are saved locally in your browser.</p>
+              <p><strong className="text-[#0F172A] dark:text-[#F8FAFC]">Top Search:</strong> Search live traffic incidents by keyword and jump straight to Traffic Reports.</p>
+              <p><strong className="text-[#0F172A] dark:text-[#F8FAFC]">Community Watch:</strong> Anyone can browse live reports and comments. Sign in to submit incidents, vote, or post comments.</p>
+              <p><strong className="text-[#0F172A] dark:text-[#F8FAFC]">Profile Preferences:</strong> When signed in, your name, map style, push notification preference, and delay alert threshold are saved to your account.</p>
             </div>
             <button
               onClick={() => setShowHelp(false)}

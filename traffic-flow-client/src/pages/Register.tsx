@@ -11,7 +11,7 @@ export default function Register() {
     'Create a free TrafficFlow account to report live traffic incidents, vote, and contribute to Community Watch.',
   )
   const navigate = useNavigate()
-  const { updateProfile } = useAppState()
+  const { setUser } = useAppState()
   const [name,        setName]        = useState('')
   const [email,       setEmail]       = useState('')
   const [password,    setPassword]    = useState('')
@@ -39,22 +39,8 @@ export default function Register() {
 
     setLoading(true)
     try {
-      const { accessToken, user } = await api.register({ name, email, password })
-      localStorage.setItem('token', accessToken)
-      localStorage.setItem('user', JSON.stringify(user))
-      updateProfile({
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        avatar: user.avatar,
-        pushNotifs: user.pushNotifs,
-        delayThresh: user.delayThresh,
-        plan: user.plan === 'Premium Fleet' ? 'Premium Fleet' : 'Pro Member',
-        mapStyle:
-          user.mapStyle === 'Satellite' || user.mapStyle === 'Standard'
-            ? user.mapStyle
-            : 'Vector Terrain',
-      })
+      const { user } = await api.register({ name, email, password })
+      setUser(user)
       navigate('/dashboard')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not create account.')
@@ -117,7 +103,7 @@ export default function Register() {
                 type="text"
                 value={name}
                 onChange={e => setName(e.target.value)}
-                placeholder="Alex Mercer"
+                placeholder="Your full name"
                 aria-label="Full name"
                 className="w-full pl-10 pr-4 py-3 bg-white/[0.06] border border-white/[0.12] rounded-xl text-sm text-white placeholder-gray-500 outline-none focus:border-[#2563EB] transition-colors"
               />

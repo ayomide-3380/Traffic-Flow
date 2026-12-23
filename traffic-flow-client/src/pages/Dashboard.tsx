@@ -5,13 +5,12 @@ import {
   Loader2,
   MapPin,
   Minus,
-  MoreVertical,
   Navigation,
   Plus,
   RefreshCw,
   SlidersHorizontal,
 } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Layout } from '../components/Layout'
 import { LiveStatusBadge } from '../components/LiveStatusBadge'
 import { useAppState } from '../context/appState'
@@ -31,12 +30,6 @@ import {
 } from '../lib/geo'
 import { SEVERITY_STYLES, TYPE_CONFIG } from '../utils/incidentMeta'
 import { formatRelativeTime } from '../utils/time'
-
-const CORRIDORS = [
-  { name: 'Downtown Core → North Terminal', duration: 24, eta: '14:32 EST', delta: '-4m' },
-  { name: 'Victoria Island → Ikeja Hub', duration: 31, eta: '14:40 WAT', delta: '-7m' },
-  { name: 'Shibuya → Tokyo Big Sight', duration: 22, eta: '14:28 JST', delta: '-3m' },
-]
 
 const MEANINGFUL_MOVE_KM = 0.1
 
@@ -78,10 +71,10 @@ interface MapAreaProps {
 }
 
 function MapArea({ mapCoords, status, accuracyMeters, onRetry }: MapAreaProps) {
-  const { profile } = useAppState()
+  const { mapStyle } = useAppState()
   const [zoom, setZoom] = useState(14)
   const [mapMode, setMapMode] = useState<'k' | 'm'>(
-    profile.mapStyle === 'Standard' ? 'm' : 'k',
+    mapStyle === 'Standard' ? 'm' : 'k',
   )
 
   const mapSrc = `https://maps.google.com/maps?q=${mapCoords.lat},${mapCoords.lng}&t=${mapMode}&z=${zoom}&output=embed`
@@ -214,9 +207,6 @@ function RightPanel({ userCoords }: { userCoords: Coordinates }) {
   const [feedError, setFeedError] = useState<string | null>(null)
   const [nowMs, setNowMs] = useState(() => Date.now())
 
-  const [corridorIdx, setCorridorIdx] = useState(0)
-  const [monitoringActive, setMonitoringActive] = useState(true)
-  const [menuOpen, setMenuOpen] = useState(false)
   const [feedFilter, setFeedFilter] = useState<'All' | 'SEVERE' | 'Active'>('All')
 
   useEffect(() => {
@@ -303,11 +293,14 @@ function RightPanel({ userCoords }: { userCoords: Coordinates }) {
     },
   })
 
-  const corridor = CORRIDORS[corridorIdx]
-
   const nearby = useMemo(
     () => getNearestIncidents(userCoords, reports, 5),
     [userCoords, reports],
+  )
+
+  const activeIncidentCount = useMemo(
+    () => reports.filter(r => r.status !== 'Resolved').length,
+    [reports],
   )
 
   const feedItems = reports.filter(r => {
@@ -324,82 +317,33 @@ function RightPanel({ userCoords }: { userCoords: Coordinates }) {
 
   return (
     <aside className="hidden md:flex w-72 lg:w-80 shrink-0 bg-white dark:bg-[#111827] border-l border-[#E2E8F0] dark:border-[#334155] flex-col overflow-y-auto">
-      <div className="p-5 border-b border-[#E2E8F0] dark:border-[#334155] relative">
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-1.5">
-            <span
-              className={`w-2 h-2 rounded-full ${
-                monitoringActive ? 'bg-[#22C55E] animate-pulse' : 'bg-[#94A3B8]'
-              }`}
-            />
-            <span
-              className={`text-[10px] font-bold tracking-widest uppercase ${
-                monitoringActive ? 'text-[#22C55E]' : 'text-[#94A3B8]'
-              }`}
-            >
-              {monitoringActive ? 'Active Monitoring' : 'Monitoring Paused'}
+      <div className="p-5 border-b border-[#E2E8F0] dark:border-[#334155]">
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <h2 className="text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+            Plan a route
+          </h2>
+          {!feedLoading && !feedError && (
+            <span className="text-[11px] font-semibold text-[#64748B] dark:text-[#94A3B8]">
+              {activeIncidentCount} active
             </span>
-          </div>
-          <button
-            onClick={() => setMenuOpen(p => !p)}
-            className="p-1 rounded-md text-[#94A3B8] hover:bg-[#F1F5F9] dark:hover:bg-[#1E293B] transition-all"
-            aria-label="More options"
-          >
-            <MoreVertical size={15} />
-          </button>
-
-          {menuOpen && (
-            <div className="absolute right-4 top-12 w-48 bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-xl shadow-xl py-1.5 z-30">
-              <button
-                onClick={() => {
-                  setCorridorIdx(i => (i + 1) % CORRIDORS.length)
-                  setMenuOpen(false)
-                }}
-                className="w-full text-left px-3.5 py-2 text-xs text-[#0F172A] dark:text-[#F8FAFC] hover:bg-[#F1F5F9] dark:hover:bg-[#334155]"
-              >
-                Switch Corridor
-              </button>
-              <button
-                onClick={() => {
-                  setMonitoringActive(a => !a)
-                  setMenuOpen(false)
-                }}
-                className="w-full text-left px-3.5 py-2 text-xs text-[#0F172A] dark:text-[#F8FAFC] hover:bg-[#F1F5F9] dark:hover:bg-[#334155]"
-              >
-                {monitoringActive ? 'Pause Monitoring' : 'Resume Monitoring'}
-              </button>
-              <button
-                onClick={() => {
-                  setMenuOpen(false)
-                  navigate('/route-planner')
-                }}
-                className="w-full text-left px-3.5 py-2 text-xs text-[#2563EB] font-semibold hover:bg-[#F1F5F9] dark:hover:bg-[#334155]"
-              >
-                Open Route Planner
-              </button>
-            </div>
           )}
         </div>
-
-        <h2 className="text-[15px] font-bold text-[#0F172A] dark:text-[#F8FAFC] leading-snug mb-5">
-          {corridor.name}
-        </h2>
-
-        <div className="flex items-end justify-between">
-          <div>
-            <div className="flex items-end gap-0.5">
-              <span className="text-[52px] font-bold leading-none text-[#0F172A] dark:text-[#F8FAFC]">
-                {corridor.duration}
-              </span>
-              <span className="text-2xl font-semibold text-[#0F172A] dark:text-[#F8FAFC] mb-1.5">m</span>
-            </div>
-            <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-1.5">
-              Estimated Arrival: {corridor.eta}
-            </p>
-          </div>
-          <span className="text-sm font-bold text-[#22C55E] mb-1">{corridor.delta}</span>
-        </div>
-        <p className="text-xs text-[#22C55E] mt-0.5">vs Historical</p>
+        <p className="text-xs text-[#64748B] dark:text-[#94A3B8] leading-relaxed mb-4">
+          {feedLoading
+            ? 'Checking live incidents near you…'
+            : feedError
+              ? 'Open Route Planner to preview origins and destinations.'
+              : activeIncidentCount === 0
+                ? 'No active incidents reported right now.'
+                : `${activeIncidentCount} active incident${activeIncidentCount === 1 ? '' : 's'} currently tracked across the network.`}
+        </p>
+        <Link
+          to="/route-planner"
+          className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-xs font-semibold text-white transition-colors"
+        >
+          <Navigation size={13} />
+          Plan a route
+        </Link>
       </div>
 
       {/* Nearby incidents */}

@@ -11,7 +11,7 @@ export default function Login() {
     'Sign in to your TrafficFlow account to report incidents, vote, comment, and save your preferences.',
   )
   const navigate = useNavigate()
-  const { updateProfile } = useAppState()
+  const { setUser } = useAppState()
 
   const [email,      setEmail]      = useState('')
   const [password,   setPassword]   = useState('')
@@ -30,22 +30,8 @@ export default function Login() {
 
     setLoading(true)
     try {
-      const { accessToken, user } = await api.login({ email, password })
-      localStorage.setItem('token', accessToken)
-      localStorage.setItem('user', JSON.stringify(user))
-      updateProfile({
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        avatar: user.avatar,
-        pushNotifs: user.pushNotifs,
-        delayThresh: user.delayThresh,
-        plan: user.plan === 'Premium Fleet' ? 'Premium Fleet' : 'Pro Member',
-        mapStyle:
-          user.mapStyle === 'Satellite' || user.mapStyle === 'Standard'
-            ? user.mapStyle
-            : 'Vector Terrain',
-      })
+      const { user } = await api.login({ email, password })
+      setUser(user)
       navigate('/dashboard')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not sign in.')
