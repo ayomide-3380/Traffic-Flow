@@ -29,6 +29,11 @@ import {
   type Coordinates,
 } from '../lib/geo'
 import { SEVERITY_STYLES, TYPE_CONFIG } from '../utils/incidentMeta'
+import {
+  countRealActiveReports,
+  mergeCreatedReport,
+  removeDeletedReports,
+} from '../utils/reports'
 import { formatRelativeTime } from '../utils/time'
 
 const MEANINGFUL_MOVE_KM = 0.1
@@ -103,10 +108,10 @@ function MapArea({ mapCoords, status, accuracyMeters, onRetry }: MapAreaProps) {
           ) : (
             <>
               <span className="w-2 h-2 rounded-full bg-[#EAB308] shrink-0" />
-              <span className="text-amber-200 truncate" title="Location blocked. Showing Lagos. Allow location in your browser settings">
-                <span className="sm:hidden">Showing Lagos (location blocked)</span>
+              <span className="text-amber-200 truncate" title="Location blocked. Showing Ibadan. Allow location in your browser settings">
+                <span className="sm:hidden">Showing Ibadan (location blocked)</span>
                 <span className="hidden sm:inline">
-                  Location blocked. Showing Lagos. Allow location in your browser settings
+                  Location blocked. Showing Ibadan. Allow location in your browser settings
                 </span>
               </span>
               <button
@@ -145,17 +150,6 @@ function MapArea({ mapCoords, status, accuracyMeters, onRetry }: MapAreaProps) {
       </div>
 
       <div className="absolute inset-0 bg-[#0a0f1a]/20 pointer-events-none z-10" />
-
-      {/* Traffic density bar */}
-      <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-3 bg-black/60 backdrop-blur-sm border border-white/10 rounded-full px-5 py-2">
-        <span className="text-[10px] font-semibold text-gray-400 uppercase tracking-widest whitespace-nowrap">
-          Traffic Density
-        </span>
-        <div
-          className="w-28 h-2 rounded-full"
-          style={{ background: 'linear-gradient(to right, #22C55E, #EAB308, #EF4444)' }}
-        />
-      </div>
 
       {/* Layer toggle */}
       <button
@@ -239,9 +233,23 @@ function RightPanel({ userCoords }: { userCoords: Coordinates }) {
       setNowMs(Date.now())
     }, 60_000)
 
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        getReports()
+          .then(data => {
+            if (!cancelled) setReports(data)
+          })
+          .catch(() => {
+            // Keep existing reports on screen during silent refreshes
+          })
+      }
+    }
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+
     return () => {
       cancelled = true
       window.clearInterval(interval)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
     }
   }, [])
 
@@ -261,19 +269,19 @@ function RightPanel({ userCoords }: { userCoords: Coordinates }) {
       })
   }
 
+  const silentRefetch = () => {
+    getReports()
+      .then(data => {
+        setReports(data)
+      })
+      .catch(() => {
+        // Keep existing reports on screen during silent refreshes
+      })
+  }
+
   const { status: realtimeStatus } = useRealtime({
     'report:created': incoming => {
-      setReports(prev => {
-        if (prev.some(r => r.id === incoming.id)) return prev
-        return [
-          {
-            ...incoming,
-            userVote: 0,
-            userSubmitted: false,
-          },
-          ...prev,
-        ]
-      })
+      setReports(prev => mergeCreatedReport(prev, incoming))
     },
     'report:updated': updated => {
       setReports(prev =>
@@ -289,6 +297,10 @@ function RightPanel({ userCoords }: { userCoords: Coordinates }) {
             : r,
         ),
       )
+    },
+    'report:deleted': event => {
+      setReports(prev => removeDeletedReports(prev, event.ids))
+      silentRefetch()
     },
     'comment:created': event => {
       setReports(prev =>
@@ -307,7 +319,7 @@ function RightPanel({ userCoords }: { userCoords: Coordinates }) {
   )
 
   const activeIncidentCount = useMemo(
-    () => reports.filter(r => r.status !== 'Resolved').length,
+    () => countRealActiveReports(reports),
     [reports],
   )
 
@@ -342,8 +354,8 @@ function RightPanel({ userCoords }: { userCoords: Coordinates }) {
             : feedError
               ? 'Open Route Planner to preview origins and destinations.'
               : activeIncidentCount === 0
-                ? 'No active incidents reported right now.'
-                : `${activeIncidentCount} active incident${activeIncidentCount === 1 ? '' : 's'} currently tracked across the network.`}
+                ? 'No live reports yet. Be the first to report.'
+                : `${activeIncidentCount} active live report${activeIncidentCount === 1 ? '' : 's'} currently tracked across the network.`}
         </p>
         <Link
           to="/route-planner"
@@ -418,9 +430,18 @@ function RightPanel({ userCoords }: { userCoords: Coordinates }) {
                         <span className="text-[10px] font-semibold text-[#2563EB]">
                           {formatDistanceAway(distanceKm)}
                         </span>
-                        <span className="text-[10px] font-semibold" style={{ color: report.delay === 'Cleared' ? '#22C55E' : '#EF4444' }}>
-                          {report.delay}
-                        </span>
+                        {report.isDemo ? (
+                          <span
+                            title="Sample reports are read-only"
+                            className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                          >
+                            Sample
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-semibold" style={{ color: report.delay === 'Cleared' ? '#22C55E' : '#EF4444' }}>
+                            {report.delay}
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -491,9 +512,18 @@ function RightPanel({ userCoords }: { userCoords: Coordinates }) {
                         <p className="text-xs font-bold text-[#0F172A] dark:text-[#F8FAFC] leading-tight">
                           {item.title}
                         </p>
-                        <span className="text-[10px] text-[#94A3B8] whitespace-nowrap shrink-0 mt-0.5">
-                          {formatRelativeTime(item.createdAt, nowMs)}
-                        </span>
+                        {item.isDemo ? (
+                          <span
+                            title="Sample reports are read-only"
+                            className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 whitespace-nowrap shrink-0 mt-0.5"
+                          >
+                            Sample
+                          </span>
+                        ) : (
+                          <span className="text-[10px] text-[#94A3B8] whitespace-nowrap shrink-0 mt-0.5">
+                            {formatRelativeTime(item.createdAt, nowMs)}
+                          </span>
+                        )}
                       </div>
                       <p className="text-xs text-[#64748B] dark:text-[#94A3B8] leading-relaxed">
                         {item.desc}

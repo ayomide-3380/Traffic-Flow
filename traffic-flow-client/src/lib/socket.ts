@@ -9,6 +9,10 @@ export interface ReportUpdatedEvent {
   verified: number
 }
 
+export interface ReportDeletedEvent {
+  ids: string[]
+}
+
 export interface CommentCreatedEvent extends ApiComment {
   reportId: string
   commentCount: number
@@ -21,6 +25,7 @@ export interface PresenceCountEvent {
 export interface ServerToClientEvents {
   'report:created': (payload: ApiReport) => void
   'report:updated': (payload: ReportUpdatedEvent) => void
+  'report:deleted': (payload: ReportDeletedEvent) => void
   'comment:created': (payload: CommentCreatedEvent) => void
   'presence:count': (payload: PresenceCountEvent) => void
 }

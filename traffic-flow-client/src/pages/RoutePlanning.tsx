@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ArrowUpDown,
   ChevronDown,
@@ -15,6 +15,7 @@ import { useSearchParams } from 'react-router-dom'
 import { Layout } from '../components/Layout'
 import { useAppState } from '../context/appState'
 import { usePageMeta } from '../hooks/usePageMeta'
+import { useUserLocation } from '../hooks/useUserLocation'
 
 export default function RoutePlanning() {
   usePageMeta(
@@ -43,7 +44,15 @@ function MainArea({ searchParams }: { searchParams: URLSearchParams }) {
   const [mapType, setMapType] = useState<'satellite' | 'roadmap'>(
     mapStyle === 'Standard' ? 'roadmap' : 'satellite',
   )
-  const [locating, setLocating] = useState(false)
+  const fillOriginOnLocateRef = useRef(false)
+  const { status: locationStatus, coords: userCoords, retry: retryLocation } =
+    useUserLocation(nextCoords => {
+      if (fillOriginOnLocateRef.current) {
+        fillOriginOnLocateRef.current = false
+        setOrigin(`${nextCoords.lat.toFixed(4)}, ${nextCoords.lng.toFixed(4)}`)
+      }
+    })
+  const locating = locationStatus === 'locating'
   const [mapSrc, setMapSrc] = useState('')
   const [infoModal, setInfoModal] = useState<string | null>(null)
 
@@ -62,9 +71,9 @@ function MainArea({ searchParams }: { searchParams: URLSearchParams }) {
       if (d) {
         return `https://maps.google.com/maps?q=${encodeURIComponent(d)}${tParam}&z=13&output=embed`
       }
-      return `https://maps.google.com/maps?q=6.5244,3.3792${tParam}&z=13&output=embed`
+      return `https://maps.google.com/maps?q=${userCoords.lat},${userCoords.lng}${tParam}&z=13&output=embed`
     },
-    [],
+    [userCoords.lat, userCoords.lng],
   )
 
   useEffect(() => {
@@ -81,17 +90,8 @@ function MainArea({ searchParams }: { searchParams: URLSearchParams }) {
   }
 
   function handleUseMyLocation() {
-    if (!navigator.geolocation) return
-    setLocating(true)
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
-        setOrigin(`${coords.latitude.toFixed(4)}, ${coords.longitude.toFixed(4)}`)
-        setLocating(false)
-      },
-      () => {
-        setLocating(false)
-      },
-    )
+    fillOriginOnLocateRef.current = true
+    retryLocation()
   }
 
   return (
@@ -191,26 +191,26 @@ function MainArea({ searchParams }: { searchParams: URLSearchParams }) {
             />
           </div>
 
-          <div className="flex gap-2 mb-5">
-            <div className="flex-1 relative">
-              <Clock size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#94A3B8]" />
+          <div className="flex flex-col sm:flex-row gap-2 mb-5">
+            <div className="flex-1 min-w-0 relative">
+              <Clock size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#94A3B8] pointer-events-none" />
               <input
                 type="time"
                 value={time}
                 onChange={e => setTime(e.target.value)}
                 aria-label="Departure time"
                 title="Departure time"
-                className="w-full pl-9 pr-3 py-2.5 bg-[#F8FAFC] dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded-xl text-sm text-[#0F172A] dark:text-[#F8FAFC] outline-none focus:border-[#2563EB] transition-colors"
+                className="w-full min-w-0 pl-9 pr-3 py-2.5 bg-[#F8FAFC] dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded-xl text-sm text-[#0F172A] dark:text-[#F8FAFC] outline-none focus:border-[#2563EB] transition-colors"
               />
             </div>
 
-            <div className="flex-1 relative">
+            <div className="flex-1 min-w-0 relative">
               <select
                 value={preference}
                 onChange={e => setPreference(e.target.value)}
                 aria-label="Route preference"
                 title="Route preference"
-                className="w-full appearance-none pl-3 pr-8 py-2.5 bg-[#F8FAFC] dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded-xl text-sm text-[#0F172A] dark:text-[#F8FAFC] outline-none focus:border-[#2563EB] transition-colors cursor-pointer"
+                className="w-full min-w-0 appearance-none pl-3 pr-8 py-2.5 bg-[#F8FAFC] dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded-xl text-sm text-[#0F172A] dark:text-[#F8FAFC] outline-none focus:border-[#2563EB] transition-colors cursor-pointer"
               >
                 <option>Fastest</option>
                 <option>Shortest</option>

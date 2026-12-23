@@ -15,9 +15,9 @@ export interface UseUserLocationResult {
   retry: () => void
 }
 
-export const FALLBACK_LAGOS_COORDS: Coordinates = {
-  lat: 6.5244,
-  lng: 3.3792,
+export const FALLBACK_IBADAN_COORDS: Coordinates = {
+  lat: 7.3775,
+  lng: 3.947,
 }
 
 const STORAGE_KEY = 'trafficflow_last_location_v1'
@@ -71,7 +71,7 @@ function writeCachedLocation(entry: CachedLocation): void {
 
 export function getInitialUserCoords(): Coordinates {
   const cached = readCachedLocation()
-  return cached ? { lat: cached.lat, lng: cached.lng } : FALLBACK_LAGOS_COORDS
+  return cached ? { lat: cached.lat, lng: cached.lng } : FALLBACK_IBADAN_COORDS
 }
 
 function mapGeolocationError(err: GeolocationPositionError): LocationStatus {
@@ -93,7 +93,7 @@ export function useUserLocation(
   const [coords, setCoords] = useState<Coordinates>(() =>
     initialCached
       ? { lat: initialCached.lat, lng: initialCached.lng }
-      : FALLBACK_LAGOS_COORDS,
+      : FALLBACK_IBADAN_COORDS,
   )
   const [accuracyMeters, setAccuracyMeters] = useState<number | null>(() =>
     initialCached ? initialCached.accuracyMeters : null,
@@ -131,9 +131,9 @@ export function useUserLocation(
   const handleError = useCallback((err: GeolocationPositionError) => {
     if (!mountedRef.current) return
     setStatus(mapGeolocationError(err))
-    setCoords(FALLBACK_LAGOS_COORDS)
+    setCoords(FALLBACK_IBADAN_COORDS)
     setAccuracyMeters(null)
-    onCoordsChangeRef.current?.(FALLBACK_LAGOS_COORDS)
+    onCoordsChangeRef.current?.(FALLBACK_IBADAN_COORDS)
   }, [])
 
   useEffect(() => {
@@ -153,9 +153,9 @@ export function useUserLocation(
   const retry = useCallback(() => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       setStatus('unavailable')
-      setCoords(FALLBACK_LAGOS_COORDS)
+      setCoords(FALLBACK_IBADAN_COORDS)
       setAccuracyMeters(null)
-      onCoordsChangeRef.current?.(FALLBACK_LAGOS_COORDS)
+      onCoordsChangeRef.current?.(FALLBACK_IBADAN_COORDS)
       return
     }
     setStatus('locating')

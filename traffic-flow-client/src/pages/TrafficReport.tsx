@@ -33,6 +33,7 @@ import {
   type Severity,
 } from '../lib/api'
 import { SEVERITY_STYLES, STATUS_STYLES, TYPE_CONFIG } from '../utils/incidentMeta'
+import { mergeCreatedReport, removeDeletedReports } from '../utils/reports'
 import { formatRelativeTime } from '../utils/time'
 
 interface SummaryCounts {
@@ -111,6 +112,21 @@ function MainArea() {
 
   const searchTimerRef = useRef<number | null>(null)
   const requestSeqRef = useRef(0)
+  const filtersRef = useRef({
+    status: statusFilter,
+    type: typeFilter,
+    severity: severityFilter,
+    search,
+  })
+
+  useEffect(() => {
+    filtersRef.current = {
+      status: statusFilter,
+      type: typeFilter,
+      severity: severityFilter,
+      search,
+    }
+  })
 
   const fetchReports = useCallback(
     (next: {
@@ -185,14 +201,60 @@ function MainArea() {
       setNowMs(Date.now())
     }, 60_000)
 
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        const current = filtersRef.current
+        const params: GetReportsParams = {}
+        if (current.status !== 'All') params.status = current.status
+        if (current.type !== 'All') params.type = current.type
+        if (current.severity !== 'All') params.severity = current.severity
+        if (current.search.trim()) params.search = current.search.trim()
+
+        getReports(params)
+          .then(data => {
+            if (!cancelled) {
+              setReports(data)
+            }
+          })
+          .catch(() => {
+            // Keep existing reports on screen during silent refreshes
+          })
+      }
+    }
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+
     return () => {
       cancelled = true
       window.clearInterval(interval)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
       if (searchTimerRef.current !== null) {
         window.clearTimeout(searchTimerRef.current)
       }
     }
   }, [initialSearch])
+
+  const silentRefetch = () => {
+    const params: GetReportsParams = {}
+    if (statusFilter !== 'All') params.status = statusFilter
+    if (typeFilter !== 'All') params.type = typeFilter
+    if (severityFilter !== 'All') params.severity = severityFilter
+    if (search.trim()) params.search = search.trim()
+
+    getReports(params)
+      .then(data => {
+        setReports(data)
+        if (!params.status && !params.type && !params.severity && !params.search) {
+          const nextMap: Record<string, ReportStatus> = {}
+          for (const item of data) {
+            nextMap[item.id] = item.status
+          }
+          setSummaryMap(nextMap)
+        }
+      })
+      .catch(() => {
+        // Keep existing reports on screen during silent refreshes
+      })
+  }
 
   const { status: realtimeStatus } = useRealtime({
     'report:created': incoming => {
@@ -206,17 +268,7 @@ function MainArea() {
       }
       if (!matchesFilters(incoming, activeFilters)) return
 
-      setReports(prev => {
-        if (prev.some(r => r.id === incoming.id)) return prev
-        return [
-          {
-            ...incoming,
-            userVote: 0,
-            userSubmitted: false,
-          },
-          ...prev,
-        ]
-      })
+      setReports(prev => mergeCreatedReport(prev, incoming))
     },
     'report:updated': updated => {
       setSummaryMap(prev => ({ ...prev, [updated.id]: updated.status }))
@@ -233,6 +285,17 @@ function MainArea() {
             : r,
         ),
       )
+    },
+    'report:deleted': event => {
+      setSummaryMap(prev => {
+        const next = { ...prev }
+        for (const id of event.ids) {
+          delete next[id]
+        }
+        return next
+      })
+      setReports(prev => removeDeletedReports(prev, event.ids))
+      silentRefetch()
     },
     'comment:created': event => {
       setReports(prev =>
@@ -515,9 +578,18 @@ function MainArea() {
                         <span className="flex items-center gap-1 text-xs text-[#64748B] dark:text-[#94A3B8]">
                           <MapPin size={11} />{report.location}
                         </span>
-                        <span className="flex items-center gap-1 text-xs text-[#64748B] dark:text-[#94A3B8]">
-                          <Clock size={11} />{formatRelativeTime(report.createdAt, nowMs)} · {report.duration}
-                        </span>
+                        {report.isDemo ? (
+                          <span
+                            title="Sample reports are read-only"
+                            className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/25"
+                          >
+                            Sample
+                          </span>
+                        ) : (
+                          <span className="flex items-center gap-1 text-xs text-[#64748B] dark:text-[#94A3B8]">
+                            <Clock size={11} />{formatRelativeTime(report.createdAt, nowMs)} · {report.duration}
+                          </span>
+                        )}
                         <span className="flex items-center gap-1 text-xs text-[#64748B] dark:text-[#94A3B8]">
                           <User size={11} />{authorName}
                         </span>
@@ -612,7 +684,16 @@ function MainArea() {
               </p>
               <div className="flex flex-wrap gap-4 pt-2 border-t border-[#E2E8F0] dark:border-[#334155]">
                 <span className="flex items-center gap-1"><MapPin size={12} /> {selectedReport.location}</span>
-                <span className="flex items-center gap-1"><Clock size={12} /> {formatRelativeTime(selectedReport.createdAt, nowMs)} · {selectedReport.duration}</span>
+                {selectedReport.isDemo ? (
+                  <span
+                    title="Sample reports are read-only"
+                    className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/25"
+                  >
+                    Sample
+                  </span>
+                ) : (
+                  <span className="flex items-center gap-1"><Clock size={12} /> {formatRelativeTime(selectedReport.createdAt, nowMs)} · {selectedReport.duration}</span>
+                )}
                 <span className="flex items-center gap-1"><User size={12} /> {selectedReport.author?.name ?? 'Community Reporter'}</span>
                 <span className="flex items-center gap-1"><ThumbsUp size={12} /> {selectedReport.upvotes}</span>
                 <span className="flex items-center gap-1"><MessageCircle size={12} /> {selectedReport.commentCount}</span>
@@ -629,22 +710,31 @@ function MainArea() {
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8] mb-1.5">
                   Update Incident Status
                 </p>
-                <div className="flex gap-2">
-                  {(['Active', 'Monitoring', 'Resolved'] as const).map(s => (
-                    <button
-                      key={s}
-                      disabled={updatingStatus}
-                      onClick={() => void handleUpdateStatus(selectedReport.id, s)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors disabled:opacity-50 ${
-                        selectedReport.status === s
-                          ? 'bg-[#2563EB] border-[#2563EB] text-white'
-                          : 'border-[#E2E8F0] dark:border-[#334155] text-[#64748B] dark:text-[#94A3B8] hover:border-[#2563EB]'
-                      }`}
-                    >
-                      {s}
-                    </button>
-                  ))}
-                </div>
+                {selectedReport.isDemo ? (
+                  <p
+                    className="text-xs text-[#94A3B8] italic"
+                    title="Sample reports are read-only"
+                  >
+                    Sample reports are read-only — status cannot be changed.
+                  </p>
+                ) : (
+                  <div className="flex gap-2">
+                    {(['Active', 'Monitoring', 'Resolved'] as const).map(s => (
+                      <button
+                        key={s}
+                        disabled={updatingStatus}
+                        onClick={() => void handleUpdateStatus(selectedReport.id, s)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors disabled:opacity-50 ${
+                          selectedReport.status === s
+                            ? 'bg-[#2563EB] border-[#2563EB] text-white'
+                            : 'border-[#E2E8F0] dark:border-[#334155] text-[#64748B] dark:text-[#94A3B8] hover:border-[#2563EB]'
+                        }`}
+                      >
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
 

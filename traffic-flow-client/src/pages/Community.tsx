@@ -36,6 +36,7 @@ import {
   type VoteDirection,
 } from '../lib/api'
 import { SEVERITY_STYLES, TYPE_CONFIG } from '../utils/incidentMeta'
+import { mergeCreatedReport, removeDeletedReports } from '../utils/reports'
 import { formatRelativeTime } from '../utils/time'
 
 function getInitials(name: string): string {
@@ -99,19 +100,19 @@ function MainArea() {
   const [actionError, setActionError] = useState<string | null>(null)
   const [showAuthPrompt, setShowAuthPrompt] = useState(false)
 
+  const silentRefetch = () => {
+    getReports()
+      .then(data => {
+        setReports(data)
+      })
+      .catch(() => {
+        // Keep existing reports on screen during silent refreshes
+      })
+  }
+
   const { status: realtimeStatus, viewerCount } = useRealtime({
     'report:created': incoming => {
-      setReports(prev => {
-        if (prev.some(r => r.id === incoming.id)) return prev
-        return [
-          {
-            ...incoming,
-            userVote: 0,
-            userSubmitted: false,
-          },
-          ...prev,
-        ]
-      })
+      setReports(prev => mergeCreatedReport(prev, incoming))
     },
     'report:updated': updated => {
       setReports(prev =>
@@ -127,6 +128,10 @@ function MainArea() {
             : r,
         ),
       )
+    },
+    'report:deleted': event => {
+      setReports(prev => removeDeletedReports(prev, event.ids))
+      silentRefetch()
     },
     'comment:created': event => {
       setReports(prev =>
@@ -180,9 +185,23 @@ function MainArea() {
       setNowMs(Date.now())
     }, 60_000)
 
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        getReports()
+          .then(data => {
+            if (!cancelled) setReports(data)
+          })
+          .catch(() => {
+            // Keep existing reports on screen during silent refreshes
+          })
+      }
+    }
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+
     return () => {
       cancelled = true
       window.clearInterval(interval)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
     }
   }, [])
 
@@ -317,7 +336,9 @@ function MainArea() {
         desc: formDesc.trim(),
         ...(coords ? { latitude: coords.latitude, longitude: coords.longitude } : {}),
       })
-      setReports(prev => [created, ...prev])
+      setReports(prev =>
+        mergeCreatedReport(prev, created, { preserveAuthorFlags: true }),
+      )
       setComments(prev => ({ ...prev, [created.id]: [] }))
       setFormType('Accident')
       setFormSeverity('MODERATE')
@@ -384,16 +405,21 @@ function MainArea() {
                 Real-time alerts verified by the network.
               </p>
             </div>
-            <button
-              onClick={handleToggleReportForm}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all shrink-0 ${
-                showForm
-                  ? 'bg-[#F1F5F9] dark:bg-[#334155] text-[#64748B] dark:text-[#94A3B8]'
-                  : 'bg-[#2563EB] hover:bg-blue-700 text-white'
-              }`}
-            >
-              {showForm ? <><X size={13} /> Cancel</> : <><Plus size={13} /> Report Incident</>}
-            </button>
+            <div className="flex flex-col items-end gap-1.5 shrink-0">
+              <button
+                onClick={handleToggleReportForm}
+                className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all shrink-0 ${
+                  showForm
+                    ? 'bg-[#F1F5F9] dark:bg-[#334155] text-[#64748B] dark:text-[#94A3B8]'
+                    : 'bg-[#2563EB] hover:bg-blue-700 text-white'
+                }`}
+              >
+                {showForm ? <><X size={13} /> Cancel</> : <><Plus size={13} /> Report Incident</>}
+              </button>
+              <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] text-right">
+                Reports disappear 24 hours after they&apos;re posted.
+              </p>
+            </div>
           </div>
 
           {showForm && (
@@ -589,9 +615,18 @@ function MainArea() {
                         )}
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className="text-xs text-[#94A3B8]">
-                          {formatRelativeTime(report.createdAt, nowMs)}
-                        </span>
+                        {report.isDemo ? (
+                          <span
+                            title="Sample reports are read-only"
+                            className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/25"
+                          >
+                            Sample
+                          </span>
+                        ) : (
+                          <span className="text-xs text-[#94A3B8]">
+                            {formatRelativeTime(report.createdAt, nowMs)}
+                          </span>
+                        )}
                         <AlertTriangle size={14} className="text-[#94A3B8]" />
                       </div>
                     </div>
@@ -626,33 +661,44 @@ function MainArea() {
                       </span>
                     </div>
 
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
                       <div className="flex items-center gap-3">
-                        <button
-                          onClick={() => void handleVote(report.id, 1)}
-                          disabled={votingId === report.id}
-                          className={`flex items-center gap-1.5 text-xs transition-colors ${
-                            report.userVote === 1
-                              ? 'text-[#22C55E] font-semibold'
-                              : 'text-[#64748B] dark:text-[#94A3B8] hover:text-[#22C55E]'
-                          }`}
-                          aria-label="Upvote"
-                        >
-                          <ThumbsUp size={14} />
-                          {report.upvotes}
-                        </button>
-                        <button
-                          onClick={() => void handleVote(report.id, -1)}
-                          disabled={votingId === report.id}
-                          className={`flex items-center gap-1.5 text-xs transition-colors ${
-                            report.userVote === -1
-                              ? 'text-[#EF4444] font-semibold'
-                              : 'text-[#64748B] dark:text-[#94A3B8] hover:text-[#EF4444]'
-                          }`}
-                          aria-label="Downvote"
-                        >
-                          <ThumbsDown size={14} />
-                        </button>
+                        {report.isDemo ? (
+                          <span
+                            className="text-[11px] text-[#94A3B8] italic"
+                            title="Sample reports are read-only"
+                          >
+                            Sample reports are read-only
+                          </span>
+                        ) : (
+                          <>
+                            <button
+                              onClick={() => void handleVote(report.id, 1)}
+                              disabled={votingId === report.id}
+                              className={`flex items-center gap-1.5 text-xs transition-colors ${
+                                report.userVote === 1
+                                  ? 'text-[#22C55E] font-semibold'
+                                  : 'text-[#64748B] dark:text-[#94A3B8] hover:text-[#22C55E]'
+                              }`}
+                              aria-label="Upvote"
+                            >
+                              <ThumbsUp size={14} />
+                              {report.upvotes}
+                            </button>
+                            <button
+                              onClick={() => void handleVote(report.id, -1)}
+                              disabled={votingId === report.id}
+                              className={`flex items-center gap-1.5 text-xs transition-colors ${
+                                report.userVote === -1
+                                  ? 'text-[#EF4444] font-semibold'
+                                  : 'text-[#64748B] dark:text-[#94A3B8] hover:text-[#EF4444]'
+                              }`}
+                              aria-label="Downvote"
+                            >
+                              <ThumbsDown size={14} />
+                            </button>
+                          </>
+                        )}
                         <button
                           onClick={() => toggleComments(report.id)}
                           className="flex items-center gap-1.5 text-xs text-[#64748B] dark:text-[#94A3B8] hover:text-[#2563EB] transition-colors"
@@ -726,57 +772,63 @@ function MainArea() {
                           )}
                         </div>
 
-                        <div className="flex items-center gap-2">
-                          {currentUser ? (
-                            currentUser.avatar ? (
-                              <img
-                                src={currentUser.avatar}
-                                alt={currentUser.name}
-                                className="w-7 h-7 rounded-full object-cover shrink-0"
-                              />
-                            ) : (
-                              <span className="w-7 h-7 rounded-full bg-[#2563EB] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
-                                {getInitials(currentUser.name)}
-                              </span>
-                            )
-                          ) : (
-                            <span className="w-7 h-7 rounded-full bg-[#F1F5F9] dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] text-[#64748B] dark:text-[#94A3B8] flex items-center justify-center shrink-0">
-                              <User size={13} />
-                            </span>
-                          )}
-                          <div className="flex-1 flex items-center gap-2 bg-[#F8FAFC] dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded-xl px-3 py-2 focus-within:border-[#2563EB] transition-colors">
-                            <input
-                              type="text"
-                              value={drafts[report.id] ?? ''}
-                              onChange={e => setDrafts(prev => ({ ...prev, [report.id]: e.target.value }))}
-                              onKeyDown={e => {
-                                if (e.key === 'Enter') void handleAddComment(report.id)
-                              }}
-                              placeholder={
-                                isAuthenticated
-                                  ? 'Add a comment...'
-                                  : 'Sign in to add a comment...'
-                              }
-                              aria-label="Write a comment"
-                              className="flex-1 bg-transparent text-xs text-[#0F172A] dark:text-[#F8FAFC] placeholder-[#94A3B8] outline-none min-w-0"
-                            />
-                            <button
-                              onClick={() => void handleAddComment(report.id)}
-                              disabled={
-                                isAuthenticated &&
-                                (!(drafts[report.id] ?? '').trim() || postingCommentId === report.id)
-                              }
-                              aria-label="Send comment"
-                              className="text-[#2563EB] disabled:opacity-30 hover:text-blue-700 transition-colors shrink-0"
-                            >
-                              {postingCommentId === report.id ? (
-                                <Loader2 size={13} className="animate-spin" />
+                        {report.isDemo ? (
+                          <p className="text-xs text-[#94A3B8] italic">
+                            Sample reports are read-only — commenting is disabled.
+                          </p>
+                        ) : (
+                          <div className="flex items-center gap-2">
+                            {currentUser ? (
+                              currentUser.avatar ? (
+                                <img
+                                  src={currentUser.avatar}
+                                  alt={currentUser.name}
+                                  className="w-7 h-7 rounded-full object-cover shrink-0"
+                                />
                               ) : (
-                                <Send size={13} />
-                              )}
-                            </button>
+                                <span className="w-7 h-7 rounded-full bg-[#2563EB] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+                                  {getInitials(currentUser.name)}
+                                </span>
+                              )
+                            ) : (
+                              <span className="w-7 h-7 rounded-full bg-[#F1F5F9] dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] text-[#64748B] dark:text-[#94A3B8] flex items-center justify-center shrink-0">
+                                <User size={13} />
+                              </span>
+                            )}
+                            <div className="flex-1 flex items-center gap-2 bg-[#F8FAFC] dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded-xl px-3 py-2 focus-within:border-[#2563EB] transition-colors">
+                              <input
+                                type="text"
+                                value={drafts[report.id] ?? ''}
+                                onChange={e => setDrafts(prev => ({ ...prev, [report.id]: e.target.value }))}
+                                onKeyDown={e => {
+                                  if (e.key === 'Enter') void handleAddComment(report.id)
+                                }}
+                                placeholder={
+                                  isAuthenticated
+                                    ? 'Add a comment...'
+                                    : 'Sign in to add a comment...'
+                                }
+                                aria-label="Write a comment"
+                                className="flex-1 bg-transparent text-xs text-[#0F172A] dark:text-[#F8FAFC] placeholder-[#94A3B8] outline-none min-w-0"
+                              />
+                              <button
+                                onClick={() => void handleAddComment(report.id)}
+                                disabled={
+                                  isAuthenticated &&
+                                  (!(drafts[report.id] ?? '').trim() || postingCommentId === report.id)
+                                }
+                                aria-label="Send comment"
+                                className="text-[#2563EB] disabled:opacity-30 hover:text-blue-700 transition-colors shrink-0"
+                              >
+                                {postingCommentId === report.id ? (
+                                  <Loader2 size={13} className="animate-spin" />
+                                ) : (
+                                  <Send size={13} />
+                                )}
+                              </button>
+                            </div>
                           </div>
-                        </div>
+                        )}
                       </div>
                     )}
                   </div>

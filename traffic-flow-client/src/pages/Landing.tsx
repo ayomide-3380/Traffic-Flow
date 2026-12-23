@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   AlertTriangle, BarChart2, Clock, Eye, LogIn, Menu,
   Monitor, Moon, Navigation, Search, Settings, Sun,
@@ -8,6 +8,13 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useTheme } from '../context/theme'
 import { useAppState } from '../context/appState'
 import { usePageMeta } from '../hooks/usePageMeta'
+import { useRealtime } from '../hooks/useRealtime'
+import { getReports, type ApiReport } from '../lib/api'
+import {
+  countRealActiveReports,
+  mergeCreatedReport,
+  removeDeletedReports,
+} from '../utils/reports'
 
 const STATS = [
   { value: '2.4M', label: 'Active Drivers' },
@@ -226,6 +233,55 @@ function Navbar({ theme, toggleTheme }: { theme: string; toggleTheme: () => void
 
 function Hero({ query, setQuery }: { query: string; setQuery: (v: string) => void }) {
   const navigate = useNavigate()
+  const [reports, setReports] = useState<ApiReport[]>([])
+  const [reportsLoaded, setReportsLoaded] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    getReports()
+      .then(data => {
+        if (!cancelled) {
+          setReports(data)
+          setReportsLoaded(true)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setReportsLoaded(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const { status: realtimeStatus } = useRealtime({
+    'report:created': incoming => {
+      setReports(prev => mergeCreatedReport(prev, incoming))
+    },
+    'report:updated': updated => {
+      setReports(prev =>
+        prev.map(r =>
+          r.id === updated.id
+            ? {
+                ...r,
+                upvotes: updated.upvotes,
+                status: updated.status,
+                delay: updated.delay,
+                verified: updated.verified,
+              }
+            : r,
+        ),
+      )
+    },
+    'report:deleted': event => {
+      setReports(prev => removeDeletedReports(prev, event.ids))
+      getReports()
+        .then(data => setReports(data))
+        .catch(() => {})
+    },
+  })
+
+  const realActiveCount = countRealActiveReports(reports)
+  const isConnected = realtimeStatus === 'connected'
 
   function handleNavigate(e?: React.FormEvent) {
     if (e) e.preventDefault()
@@ -269,8 +325,14 @@ function Hero({ query, setQuery }: { query: string; setQuery: (v: string) => voi
         <div className="flex-1 text-center pt-28 pb-16 sm:py-32">
 
           <div className="inline-flex items-center gap-2 bg-white/10 border border-white/20 rounded-full px-3 sm:px-4 py-1.5 text-[10px] sm:text-xs text-gray-300 mb-6 sm:mb-8 backdrop-blur-sm max-w-full">
-            <span className="w-2 h-2 rounded-full bg-[#22C55E] animate-pulse shrink-0" />
-            <span className="truncate">SYSTEM ONLINE • LIVE DATA FEED</span>
+            <span
+              className={`w-2 h-2 rounded-full shrink-0 ${
+                isConnected ? 'bg-[#22C55E] animate-pulse' : 'bg-[#EAB308]'
+              }`}
+            />
+            <span className="truncate">
+              {isConnected ? 'Live' : 'Connecting…'}
+            </span>
           </div>
 
           <h1 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-bold text-white mb-4 sm:mb-6 leading-tight">
@@ -279,9 +341,8 @@ function Hero({ query, setQuery }: { query: string; setQuery: (v: string) => voi
           </h1>
 
           <p className="text-gray-400 text-sm sm:text-base md:text-lg mb-8 sm:mb-10 max-w-xl mx-auto leading-relaxed px-2 sm:px-0">
-            Harness urban intelligence. Our predictive engine analyzes millions of data
-            points to deliver flawless route optimization and real-time incident alerts
-            directly to your HUD.
+            Community-powered traffic reports for Ibadan and beyond. See what
+            drivers are reporting right now, and add your own.
           </p>
 
           <form onSubmit={handleNavigate} className="flex flex-col sm:flex-row gap-3 max-w-xl mx-auto mb-3">
@@ -345,19 +406,31 @@ function Hero({ query, setQuery }: { query: string; setQuery: (v: string) => voi
                 <p className="text-white font-semibold text-sm leading-tight">
                   Community Watch
                 </p>
-                <p className="text-gray-400 text-xs mt-0.5">Verified live reports</p>
+                <p className="text-gray-400 text-xs mt-0.5">Reports from drivers</p>
               </div>
             </div>
           </Link>
           <Link
-            to="/analytics"
+            to="/reports"
             className="bg-white/[0.08] hover:bg-white/[0.12] backdrop-blur-md border border-white/[0.14] rounded-2xl px-4 py-3.5 transition-colors"
           >
             <div className="flex items-center gap-3">
-              <span className="w-2.5 h-2.5 rounded-full bg-[#22C55E] shrink-0" />
+              <span
+                className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                  realActiveCount > 0 ? 'bg-[#F97316]' : 'bg-[#94A3B8]'
+                }`}
+              />
               <div>
-                <p className="text-white font-semibold text-sm leading-tight">Route Optimized</p>
-                <p className="text-[#22C55E] text-xs mt-0.5">Clear traffic ahead</p>
+                <p className="text-white font-semibold text-sm leading-tight">
+                  {!reportsLoaded
+                    ? 'Live Reports'
+                    : realActiveCount === 0
+                      ? 'No live reports yet'
+                      : `${realActiveCount} active report${realActiveCount === 1 ? '' : 's'}`}
+                </p>
+                <p className="text-gray-400 text-xs mt-0.5">
+                  View reports →
+                </p>
               </div>
             </div>
           </Link>
