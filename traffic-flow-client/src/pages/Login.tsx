@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Eye, EyeOff, Navigation, Mail, Lock, AlertCircle, CheckCircle, X } from 'lucide-react'
 import { useAppState } from '../context/appState'
+import { api } from '../lib/api'
 
 export default function Login() {
   const navigate = useNavigate()
@@ -17,17 +18,35 @@ export default function Login() {
   const [resetEmail, setResetEmail] = useState('')
   const [resetSent,  setResetSent]  = useState(false)
 
-  function handleSubmit() {
+  async function handleSubmit() {
     setError('')
     if (!email.trim())    return setError('Please enter your email.')
     if (!password.trim()) return setError('Please enter your password.')
 
     setLoading(true)
-    setTimeout(() => {
-      updateProfile({ email: email.trim() })
-      setLoading(false)
+    try {
+      const { accessToken, user } = await api.login({ email, password })
+      localStorage.setItem('token', accessToken)
+      localStorage.setItem('user', JSON.stringify(user))
+      updateProfile({
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        avatar: user.avatar,
+        pushNotifs: user.pushNotifs,
+        delayThresh: user.delayThresh,
+        plan: user.plan === 'Premium Fleet' ? 'Premium Fleet' : 'Pro Member',
+        mapStyle:
+          user.mapStyle === 'Satellite' || user.mapStyle === 'Standard'
+            ? user.mapStyle
+            : 'Vector Terrain',
+      })
       navigate('/dashboard')
-    }, 800)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not sign in.')
+    } finally {
+      setLoading(false)
+    }
   }
 
   function handleResetSubmit(e: React.FormEvent) {
@@ -90,7 +109,7 @@ export default function Login() {
                 type="email"
                 value={email}
                 onChange={e => setEmail(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && handleSubmit()}
+                onKeyDown={e => { if (e.key === 'Enter') void handleSubmit() }}
                 placeholder="you@example.com"
                 aria-label="Email address"
                 className="w-full pl-10 pr-4 py-3 bg-white/[0.06] border border-white/[0.12] rounded-xl text-sm text-white placeholder-gray-500 outline-none focus:border-[#2563EB] transition-colors"
@@ -109,7 +128,7 @@ export default function Login() {
                 type={showPass ? 'text' : 'password'}
                 value={password}
                 onChange={e => setPassword(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && handleSubmit()}
+                onKeyDown={e => { if (e.key === 'Enter') void handleSubmit() }}
                 placeholder="Enter your password"
                 aria-label="Password"
                 className="w-full pl-10 pr-11 py-3 bg-white/[0.06] border border-white/[0.12] rounded-xl text-sm text-white placeholder-gray-500 outline-none focus:border-[#2563EB] transition-colors"

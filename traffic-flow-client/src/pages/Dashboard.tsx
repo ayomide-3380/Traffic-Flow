@@ -1,11 +1,35 @@
-import { useState, useEffect } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  Plus, Minus, MoreVertical, SlidersHorizontal, Crosshair, Layers
+  Crosshair,
+  Layers,
+  Loader2,
+  MapPin,
+  Minus,
+  MoreVertical,
+  Navigation,
+  Plus,
+  RefreshCw,
+  SlidersHorizontal,
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { Layout } from '../components/Layout'
+import { LiveStatusBadge } from '../components/LiveStatusBadge'
 import { useAppState } from '../context/appState'
-import { TYPE_CONFIG } from '../utils/incidentMeta'
+import { useRealtime } from '../hooks/useRealtime'
+import {
+  getInitialUserCoords,
+  useUserLocation,
+  type LocationStatus,
+} from '../hooks/useUserLocation'
+import { getReports, type ApiReport } from '../lib/api'
+import {
+  formatDistanceAway,
+  getNearestIncidents,
+  haversineDistanceKm,
+  type Coordinates,
+} from '../lib/geo'
+import { SEVERITY_STYLES, TYPE_CONFIG } from '../utils/incidentMeta'
+import { formatRelativeTime } from '../utils/time'
 
 const CORRIDORS = [
   { name: 'Downtown Core → North Terminal', duration: 24, eta: '14:32 EST', delta: '-4m' },
@@ -13,66 +37,101 @@ const CORRIDORS = [
   { name: 'Shibuya → Tokyo Big Sight', duration: 22, eta: '14:28 JST', delta: '-3m' },
 ]
 
+const MEANINGFUL_MOVE_KM = 0.1
+
 export default function Dashboard() {
+  const [mapCoords, setMapCoords] = useState<Coordinates>(() => getInitialUserCoords())
+
+  const handleCoordsChange = useCallback((nextCoords: Coordinates) => {
+    setMapCoords(prev =>
+      haversineDistanceKm(prev, nextCoords) > MEANINGFUL_MOVE_KM ? nextCoords : prev,
+    )
+  }, [])
+
+  const { status, coords, accuracyMeters, retry } = useUserLocation(handleCoordsChange)
+
   return (
     <Layout>
       <div className="flex-1 flex min-h-0 overflow-hidden">
-        <MapArea />
-        <RightPanel />
+        <MapArea
+          mapCoords={mapCoords}
+          status={status}
+          accuracyMeters={accuracyMeters}
+          onRetry={retry}
+        />
+        <RightPanel userCoords={coords} />
       </div>
     </Layout>
   )
 }
 
-function MapArea() {
+interface MapAreaProps {
+  mapCoords: Coordinates
+  status: LocationStatus
+  accuracyMeters: number | null
+  onRetry: () => void
+}
+
+function MapArea({ mapCoords, status, accuracyMeters, onRetry }: MapAreaProps) {
   const { profile } = useAppState()
-  const [coords, setCoords] = useState({ lat: 6.5244, lng: 3.3792 })
   const [zoom, setZoom] = useState(14)
   const [mapMode, setMapMode] = useState<'k' | 'm'>(
-    profile.mapStyle === 'Standard' ? 'm' : 'k'
+    profile.mapStyle === 'Standard' ? 'm' : 'k',
   )
-  const [locating, setLocating] = useState(() => Boolean(navigator?.geolocation))
 
-  useEffect(() => {
-    if (!navigator.geolocation) return
-
-    navigator.geolocation.getCurrentPosition(
-      ({ coords: pos }) => {
-        setCoords({ lat: pos.latitude, lng: pos.longitude })
-        setLocating(false)
-      },
-      () => {
-        setLocating(false)
-      }
-    )
-  }, [])
-
-  const mapSrc = `https://maps.google.com/maps?q=${coords.lat},${coords.lng}&t=${mapMode}&z=${zoom}&output=embed`
-
-  function handleRecenter() {
-    if (!navigator.geolocation) return
-    setLocating(true)
-    navigator.geolocation.getCurrentPosition(
-      ({ coords: pos }) => {
-        setCoords({ lat: pos.latitude, lng: pos.longitude })
-        setZoom(15)
-        setLocating(false)
-      },
-      () => setLocating(false)
-    )
-  }
+  const mapSrc = `https://maps.google.com/maps?q=${mapCoords.lat},${mapCoords.lng}&t=${mapMode}&z=${zoom}&output=embed`
+  const isErrorState =
+    status === 'denied' || status === 'unavailable' || status === 'timeout'
 
   return (
     <div className="flex-1 relative overflow-hidden bg-[#090e18]">
-      {locating && (
-        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-[#090e18]">
-          <div className="w-8 h-8 rounded-full border-2 border-[#2563EB] border-t-transparent animate-spin" />
-          <p className="text-gray-400 text-sm">Locating you...</p>
+      {/* Location status bar */}
+      <div className="absolute top-4 left-4 right-4 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        <div className="pointer-events-auto inline-flex flex-wrap items-center gap-2 bg-black/75 backdrop-blur-md border border-white/15 rounded-xl px-3.5 py-2 text-xs text-white shadow-lg">
+          {status === 'locating' ? (
+            <>
+              <Loader2 size={13} className="text-[#3B82F6] animate-spin shrink-0" />
+              <span className="text-gray-200">Locating…</span>
+            </>
+          ) : status === 'granted' ? (
+            <>
+              <span className="w-2 h-2 rounded-full bg-[#22C55E] shrink-0" />
+              <span className="text-gray-100 font-medium">
+                {accuracyMeters !== null
+                  ? `Using your location (±${accuracyMeters} m)`
+                  : 'Using your location'}
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="w-2 h-2 rounded-full bg-[#EAB308] shrink-0" />
+              <span className="text-amber-200">
+                Location blocked. Showing Lagos. Allow location in your browser settings
+              </span>
+              <button
+                type="button"
+                onClick={onRetry}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-[11px] font-semibold text-white transition-colors"
+              >
+                <RefreshCw size={11} />
+                Try again
+              </button>
+            </>
+          )}
         </div>
-      )}
+
+        <button
+          type="button"
+          onClick={onRetry}
+          disabled={status === 'locating'}
+          className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-black/75 hover:bg-black/90 backdrop-blur-md border border-white/15 text-xs font-semibold text-white disabled:opacity-60 transition-colors shadow-lg"
+        >
+          <Navigation size={13} className="text-[#3B82F6]" />
+          Use my location
+        </button>
+      </div>
 
       <iframe
-        key={mapSrc}
         title="Traffic Map"
         src={mapSrc}
         className="w-full h-full border-0"
@@ -127,9 +186,14 @@ function MapArea() {
 
       {/* FAB — re-requests location and recentres */}
       <button
-        className="absolute bottom-5 right-4 z-20 w-11 h-11 rounded-full bg-[#2563EB] hover:bg-blue-700 flex items-center justify-center shadow-lg shadow-blue-900/40 transition-colors"
-        aria-label="My location"
-        onClick={handleRecenter}
+        className={`absolute bottom-5 right-4 z-20 w-11 h-11 rounded-full flex items-center justify-center shadow-lg transition-colors ${
+          isErrorState
+            ? 'bg-amber-500 hover:bg-amber-600 shadow-amber-900/40'
+            : 'bg-[#2563EB] hover:bg-blue-700 shadow-blue-900/40'
+        }`}
+        aria-label="Use my location"
+        title="Use my location"
+        onClick={onRetry}
       >
         <Crosshair size={18} className="text-white" />
       </button>
@@ -137,16 +201,109 @@ function MapArea() {
   )
 }
 
-function RightPanel() {
+function RightPanel({ userCoords }: { userCoords: Coordinates }) {
   const navigate = useNavigate()
-  const { reports } = useAppState()
+
+  const [reports, setReports] = useState<ApiReport[]>([])
+  const [feedLoading, setFeedLoading] = useState(true)
+  const [feedError, setFeedError] = useState<string | null>(null)
+  const [nowMs, setNowMs] = useState(() => Date.now())
 
   const [corridorIdx, setCorridorIdx] = useState(0)
   const [monitoringActive, setMonitoringActive] = useState(true)
   const [menuOpen, setMenuOpen] = useState(false)
   const [feedFilter, setFeedFilter] = useState<'All' | 'SEVERE' | 'Active'>('All')
 
+  useEffect(() => {
+    let cancelled = false
+
+    getReports()
+      .then(data => {
+        if (!cancelled) {
+          setReports(data)
+          setFeedError(null)
+          setFeedLoading(false)
+        }
+      })
+      .catch(err => {
+        if (!cancelled) {
+          setFeedError(err instanceof Error ? err.message : 'Failed to load live feed.')
+          setFeedLoading(false)
+        }
+      })
+
+    const interval = window.setInterval(() => {
+      setNowMs(Date.now())
+    }, 60_000)
+
+    return () => {
+      cancelled = true
+      window.clearInterval(interval)
+    }
+  }, [])
+
+  function retryFeed() {
+    setFeedLoading(true)
+    setFeedError(null)
+    getReports()
+      .then(data => {
+        setReports(data)
+        setFeedError(null)
+      })
+      .catch(err => {
+        setFeedError(err instanceof Error ? err.message : 'Failed to load live feed.')
+      })
+      .finally(() => {
+        setFeedLoading(false)
+      })
+  }
+
+  const { status: realtimeStatus } = useRealtime({
+    'report:created': incoming => {
+      setReports(prev => {
+        if (prev.some(r => r.id === incoming.id)) return prev
+        return [
+          {
+            ...incoming,
+            userVote: 0,
+            userSubmitted: false,
+          },
+          ...prev,
+        ]
+      })
+    },
+    'report:updated': updated => {
+      setReports(prev =>
+        prev.map(r =>
+          r.id === updated.id
+            ? {
+                ...r,
+                upvotes: updated.upvotes,
+                status: updated.status,
+                delay: updated.delay,
+                verified: updated.verified,
+              }
+            : r,
+        ),
+      )
+    },
+    'comment:created': event => {
+      setReports(prev =>
+        prev.map(r =>
+          r.id === event.reportId
+            ? { ...r, commentCount: event.commentCount }
+            : r,
+        ),
+      )
+    },
+  })
+
   const corridor = CORRIDORS[corridorIdx]
+
+  const nearby = useMemo(
+    () => getNearestIncidents(userCoords, reports, 5),
+    [userCoords, reports],
+  )
 
   const feedItems = reports.filter(r => {
     if (feedFilter === 'SEVERE') return r.severity === 'SEVERE'
@@ -156,7 +313,7 @@ function RightPanel() {
 
   function cycleFilter() {
     setFeedFilter(prev =>
-      prev === 'All' ? 'SEVERE' : prev === 'SEVERE' ? 'Active' : 'All'
+      prev === 'All' ? 'SEVERE' : prev === 'SEVERE' ? 'Active' : 'All',
     )
   }
 
@@ -240,9 +397,90 @@ function RightPanel() {
         <p className="text-xs text-[#22C55E] mt-0.5">vs Historical</p>
       </div>
 
+      {/* Nearby incidents */}
+      <div className="p-5 border-b border-[#E2E8F0] dark:border-[#334155]">
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <div className="flex items-center gap-1.5">
+            <MapPin size={14} className="text-[#2563EB]" />
+            <h3 className="text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+              Nearby incidents
+            </h3>
+          </div>
+          {nearby.maxDistanceKm !== null && (
+            <span className="text-[10px] font-semibold text-[#64748B] dark:text-[#94A3B8]">
+              Within {nearby.maxDistanceKm.toFixed(1)} km
+            </span>
+          )}
+        </div>
+
+        {feedLoading ? (
+          <div className="flex items-center gap-2 py-3 text-xs text-[#64748B] dark:text-[#94A3B8]">
+            <Loader2 size={13} className="animate-spin text-[#2563EB]" />
+            Calculating nearby incidents...
+          </div>
+        ) : nearby.items.length === 0 ? (
+          <p className="text-xs text-[#94A3B8] py-2">
+            No geolocated incidents nearby.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {nearby.items.map(({ report, distanceKm }) => {
+              const cfg = TYPE_CONFIG[report.type]
+              const sev = SEVERITY_STYLES[report.severity]
+              const Icon = cfg.Icon
+              return (
+                <button
+                  key={report.id}
+                  type="button"
+                  onClick={() => navigate('/reports')}
+                  className="w-full text-left bg-[#F8FAFC] dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-xl p-3 hover:border-[#2563EB]/40 transition-colors"
+                >
+                  <div className="flex items-start gap-2.5">
+                    <div
+                      className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 mt-0.5"
+                      style={{ backgroundColor: cfg.color + '1a' }}
+                    >
+                      <Icon size={13} style={{ color: cfg.color }} />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC] truncate">
+                          {report.title}
+                        </p>
+                        <span
+                          className="text-[9px] font-bold px-1.5 py-0.5 rounded-full shrink-0"
+                          style={{ color: sev.color, backgroundColor: sev.bg }}
+                        >
+                          {sev.label}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] truncate mt-0.5">
+                        {report.location}
+                      </p>
+                      <div className="flex items-center justify-between gap-2 mt-1">
+                        <span className="text-[10px] font-semibold text-[#2563EB]">
+                          {formatDistanceAway(distanceKm)}
+                        </span>
+                        <span className="text-[10px] font-semibold" style={{ color: report.delay === 'Cleared' ? '#22C55E' : '#EF4444' }}>
+                          {report.delay}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </button>
+              )
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Live Feed */}
       <div className="p-5 flex-1">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">Live Feed</h3>
+        <div className="flex items-center justify-between gap-2 mb-4">
+          <div className="flex items-center gap-2">
+            <h3 className="text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">Live Feed</h3>
+            <LiveStatusBadge status={realtimeStatus} />
+          </div>
           <button
             onClick={cycleFilter}
             className="flex items-center gap-1 text-xs text-[#64748B] dark:text-[#94A3B8] hover:text-[#2563EB] transition-colors"
@@ -253,41 +491,63 @@ function RightPanel() {
           </button>
         </div>
 
-        <div className="space-y-3">
-          {feedItems.map(item => {
-            const cfg = TYPE_CONFIG[item.type]
-            const Icon = cfg.Icon
-            return (
-              <div
-                key={item.id}
-                onClick={() => navigate('/reports')}
-                className="bg-[#F8FAFC] dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-xl p-4 hover:scale-[1.02] transition-transform cursor-pointer shadow-sm hover:shadow-md"
-              >
-                <div className="flex items-start gap-3">
-                  <div
-                    className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5"
-                    style={{ backgroundColor: cfg.color + '1a' }}
-                  >
-                    <Icon size={15} style={{ color: cfg.color }} />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-start justify-between gap-2 mb-1">
-                      <p className="text-xs font-bold text-[#0F172A] dark:text-[#F8FAFC] leading-tight">
-                        {item.title}
-                      </p>
-                      <span className="text-[10px] text-[#94A3B8] whitespace-nowrap shrink-0 mt-0.5 uppercase">
-                        {item.time}
-                      </span>
+        {feedLoading ? (
+          <div className="flex items-center justify-center gap-2 py-8 text-xs text-[#64748B] dark:text-[#94A3B8]">
+            <Loader2 size={14} className="animate-spin text-[#2563EB]" />
+            Loading live feed...
+          </div>
+        ) : feedError ? (
+          <div className="bg-[#F8FAFC] dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-xl p-4 text-center">
+            <p className="text-xs text-[#EF4444] mb-2">{feedError}</p>
+            <button
+              onClick={retryFeed}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#2563EB] hover:underline"
+            >
+              <RefreshCw size={12} />
+              Try again
+            </button>
+          </div>
+        ) : feedItems.length === 0 ? (
+          <div className="text-center py-8 text-xs text-[#94A3B8]">
+            No active incidents match this filter.
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {feedItems.map(item => {
+              const cfg = TYPE_CONFIG[item.type]
+              const Icon = cfg.Icon
+              return (
+                <div
+                  key={item.id}
+                  onClick={() => navigate('/reports')}
+                  className="bg-[#F8FAFC] dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-xl p-4 hover:scale-[1.02] transition-transform cursor-pointer shadow-sm hover:shadow-md"
+                >
+                  <div className="flex items-start gap-3">
+                    <div
+                      className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5"
+                      style={{ backgroundColor: cfg.color + '1a' }}
+                    >
+                      <Icon size={15} style={{ color: cfg.color }} />
                     </div>
-                    <p className="text-xs text-[#64748B] dark:text-[#94A3B8] leading-relaxed">
-                      {item.desc}
-                    </p>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-start justify-between gap-2 mb-1">
+                        <p className="text-xs font-bold text-[#0F172A] dark:text-[#F8FAFC] leading-tight">
+                          {item.title}
+                        </p>
+                        <span className="text-[10px] text-[#94A3B8] whitespace-nowrap shrink-0 mt-0.5">
+                          {formatRelativeTime(item.createdAt, nowMs)}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#64748B] dark:text-[#94A3B8] leading-relaxed">
+                        {item.desc}
+                      </p>
+                    </div>
                   </div>
                 </div>
-              </div>
-            )
-          })}
-        </div>
+              )
+            })}
+          </div>
+        )}
       </div>
     </aside>
   )

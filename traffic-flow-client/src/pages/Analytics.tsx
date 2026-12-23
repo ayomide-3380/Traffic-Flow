@@ -1,186 +1,233 @@
-import { useState, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ElementType } from 'react'
 import {
-  Users, Route, FileText, Clock, TrendingDown, CheckCircle,
-  TrendingUp, Calendar, MoreHorizontal, Map as MapIcon,
-  AlertTriangle, HelpCircle,
+  AlertCircle,
+  AlertOctagon,
+  AlertTriangle,
+  Calendar,
+  CheckCircle,
+  Clock,
+  FileText,
+  Loader2,
+  Map as MapIcon,
+  MapPin,
+  MessageCircle,
+  MoreHorizontal,
+  RefreshCw,
+  Users,
 } from 'lucide-react'
 import { Layout } from '../components/Layout'
+import { LiveStatusBadge } from '../components/LiveStatusBadge'
+import { useRealtime } from '../hooks/useRealtime'
+import {
+  getAnalytics,
+  type AnalyticsResponse,
+  type LiveIncidentFocusItem,
+  type Severity,
+} from '../lib/api'
+import { SEVERITY_STYLES, TYPE_CONFIG } from '../utils/incidentMeta'
+import { formatRelativeTime } from '../utils/time'
 
-type TimeKey = '7D' | '30D' | 'YTD' | 'Custom'
-
-const TIME_TABS: TimeKey[] = ['7D', '30D', 'YTD', 'Custom']
-
-interface StatItem {
-  Icon: React.ElementType
+interface KpiCard {
+  Icon: ElementType
   label: string
   value: string
-  change: string
-  up: boolean | null
-  unit?: string
   accent?: boolean
 }
 
-interface TimeDataset {
-  subtitle: string
-  stats: StatItem[]
-  weekly: { day: string; val: number }[]
-  peakHours: { hour: string; val: number }[]
-  incidents: { label: string; pct: number; color: string }[]
-  totalIncidents: number
-  peakNote: [string, string]
-  topDay: string
+interface MappableIncident extends LiveIncidentFocusItem {
+  latitude: number
+  longitude: number
 }
 
-const DATASETS: Record<TimeKey, TimeDataset> = {
-  '7D': {
-    subtitle: '7 Days',
-    stats: [
-      { Icon: Users,        label: 'Active Users',         value: '41.2k',  change: '+6%',   up: true  },
-      { Icon: Route,        label: 'Roads Tracked',        value: '84k',    change: '+0.4%', up: true, unit: 'mi' },
-      { Icon: FileText,     label: 'Reports Submitted',    value: '3,184',  change: '+4%',   up: true  },
-      { Icon: Clock,        label: 'Avg Time Saved',       value: '16m',    change: '+2m',   up: true  },
-      { Icon: TrendingDown, label: 'Congestion Reduction', value: '7.1%',   change: '-0.8%', up: false },
-      { Icon: CheckCircle,  label: 'Route Accuracy',       value: '99.4%',  change: '',      up: true, accent: true },
-    ],
-    weekly: [
-      { day: 'Mon', val: 68 }, { day: 'Tue', val: 79 }, { day: 'Wed', val: 84 },
-      { day: 'Thu', val: 75 }, { day: 'Fri', val: 92 }, { day: 'Sat', val: 48 }, { day: 'Sun', val: 38 },
-    ],
-    peakHours: [
-      { hour: '6AM', val: 25 }, { hour: '7AM', val: 60 }, { hour: '8AM', val: 88 },
-      { hour: '9AM', val: 70 }, { hour: '10AM', val: 42 }, { hour: '11AM', val: 35 },
-      { hour: '12PM', val: 49 }, { hour: '1PM', val: 40 }, { hour: '2PM', val: 36 },
-      { hour: '3PM', val: 52 }, { hour: '4PM', val: 76 }, { hour: '5PM', val: 91 },
-      { hour: '6PM', val: 84 }, { hour: '7PM', val: 55 },
-    ],
-    incidents: [
-      { label: 'Accidents',    pct: 24, color: '#EF4444' },
-      { label: 'Congestion',   pct: 46, color: '#EAB308' },
-      { label: 'Construction', pct: 16, color: '#F97316' },
-      { label: 'Breakdowns',   pct: 14, color: '#2563EB' },
-    ],
-    totalIncidents: 64,
-    peakNote: ['8–9AM', '5–6PM'],
-    topDay: 'Friday',
-  },
-  '30D': {
-    subtitle: '30 Days',
-    stats: [
-      { Icon: Users,        label: 'Active Users',         value: '142.5k', change: '+12%',  up: true  },
-      { Icon: Route,        label: 'Roads Tracked',        value: '84k',    change: '+2.1%', up: true, unit: 'mi' },
-      { Icon: FileText,     label: 'Reports Submitted',    value: '12,492', change: '-',     up: null  },
-      { Icon: Clock,        label: 'Avg Time Saved',       value: '18m',    change: '+4m',   up: true  },
-      { Icon: TrendingDown, label: 'Congestion Reduction', value: '8.4%',   change: '-1.2%', up: false },
-      { Icon: CheckCircle,  label: 'Route Accuracy',       value: '99.2%',  change: '',      up: true, accent: true },
-    ],
-    weekly: [
-      { day: 'Mon', val: 72 }, { day: 'Tue', val: 85 }, { day: 'Wed', val: 91 },
-      { day: 'Thu', val: 78 }, { day: 'Fri', val: 95 }, { day: 'Sat', val: 55 }, { day: 'Sun', val: 42 },
-    ],
-    peakHours: [
-      { hour: '6AM', val: 30 }, { hour: '7AM', val: 65 }, { hour: '8AM', val: 92 },
-      { hour: '9AM', val: 75 }, { hour: '10AM', val: 48 }, { hour: '11AM', val: 38 },
-      { hour: '12PM', val: 52 }, { hour: '1PM', val: 45 }, { hour: '2PM', val: 40 },
-      { hour: '3PM', val: 55 }, { hour: '4PM', val: 80 }, { hour: '5PM', val: 95 },
-      { hour: '6PM', val: 88 }, { hour: '7PM', val: 60 },
-    ],
-    incidents: [
-      { label: 'Accidents',    pct: 27, color: '#EF4444' },
-      { label: 'Congestion',   pct: 43, color: '#EAB308' },
-      { label: 'Construction', pct: 17, color: '#F97316' },
-      { label: 'Breakdowns',   pct: 13, color: '#2563EB' },
-    ],
-    totalIncidents: 142,
-    peakNote: ['8–9AM', '5–6PM'],
-    topDay: 'Friday',
-  },
-  YTD: {
-    subtitle: 'Year to Date',
-    stats: [
-      { Icon: Users,        label: 'Active Users',         value: '980.4k', change: '+29%',  up: true  },
-      { Icon: Route,        label: 'Roads Tracked',        value: '96k',    change: '+8.4%', up: true, unit: 'mi' },
-      { Icon: FileText,     label: 'Reports Submitted',    value: '118.2k', change: '+19%',  up: true  },
-      { Icon: Clock,        label: 'Avg Time Saved',       value: '21m',    change: '+6m',   up: true  },
-      { Icon: TrendingDown, label: 'Congestion Reduction', value: '11.2%',  change: '-2.4%', up: false },
-      { Icon: CheckCircle,  label: 'Route Accuracy',       value: '99.1%',  change: '',      up: true, accent: true },
-    ],
-    weekly: [
-      { day: 'Mon', val: 78 }, { day: 'Tue', val: 88 }, { day: 'Wed', val: 94 },
-      { day: 'Thu', val: 84 }, { day: 'Fri', val: 97 }, { day: 'Sat', val: 61 }, { day: 'Sun', val: 46 },
-    ],
-    peakHours: [
-      { hour: '6AM', val: 35 }, { hour: '7AM', val: 72 }, { hour: '8AM', val: 94 },
-      { hour: '9AM', val: 79 }, { hour: '10AM', val: 52 }, { hour: '11AM', val: 44 },
-      { hour: '12PM', val: 58 }, { hour: '1PM', val: 50 }, { hour: '2PM', val: 46 },
-      { hour: '3PM', val: 62 }, { hour: '4PM', val: 85 }, { hour: '5PM', val: 98 },
-      { hour: '6PM', val: 90 }, { hour: '7PM', val: 64 },
-    ],
-    incidents: [
-      { label: 'Accidents',    pct: 29, color: '#EF4444' },
-      { label: 'Congestion',   pct: 41, color: '#EAB308' },
-      { label: 'Construction', pct: 19, color: '#F97316' },
-      { label: 'Breakdowns',   pct: 11, color: '#2563EB' },
-    ],
-    totalIncidents: 1284,
-    peakNote: ['8–9AM', '5–6PM'],
-    topDay: 'Friday',
-  },
-  Custom: {
-    subtitle: 'Custom Range',
-    stats: [
-      { Icon: Users,        label: 'Active Users',         value: '68.9k',  change: '+9%',   up: true  },
-      { Icon: Route,        label: 'Roads Tracked',        value: '84k',    change: '+1.2%', up: true, unit: 'mi' },
-      { Icon: FileText,     label: 'Reports Submitted',    value: '5,410',  change: '+3%',   up: true  },
-      { Icon: Clock,        label: 'Avg Time Saved',       value: '17m',    change: '+3m',   up: true  },
-      { Icon: TrendingDown, label: 'Congestion Reduction', value: '7.9%',   change: '-0.5%', up: false },
-      { Icon: CheckCircle,  label: 'Route Accuracy',       value: '99.3%',  change: '',      up: true, accent: true },
-    ],
-    weekly: [
-      { day: 'Mon', val: 70 }, { day: 'Tue', val: 82 }, { day: 'Wed', val: 90 },
-      { day: 'Thu', val: 80 }, { day: 'Fri', val: 86 }, { day: 'Sat', val: 52 }, { day: 'Sun', val: 40 },
-    ],
-    peakHours: [
-      { hour: '6AM', val: 28 }, { hour: '7AM', val: 62 }, { hour: '8AM', val: 90 },
-      { hour: '9AM', val: 72 }, { hour: '10AM', val: 45 }, { hour: '11AM', val: 39 },
-      { hour: '12PM', val: 50 }, { hour: '1PM', val: 43 }, { hour: '2PM', val: 38 },
-      { hour: '3PM', val: 54 }, { hour: '4PM', val: 79 }, { hour: '5PM', val: 93 },
-      { hour: '6PM', val: 85 }, { hour: '7PM', val: 58 },
-    ],
-    incidents: [
-      { label: 'Accidents',    pct: 25, color: '#EF4444' },
-      { label: 'Congestion',   pct: 44, color: '#EAB308' },
-      { label: 'Construction', pct: 18, color: '#F97316' },
-      { label: 'Breakdowns',   pct: 13, color: '#2563EB' },
-    ],
-    totalIncidents: 89,
-    peakNote: ['8–9AM', '5–6PM'],
-    topDay: 'Wednesday',
-  },
+const SEVERITY_COLOR: Record<Severity, string> = {
+  SEVERE: '#EF4444',
+  MODERATE: '#F97316',
+  LOW: '#22C55E',
 }
 
 export default function Analytics() {
-  const [activeTime, setActiveTime] = useState<TimeKey>('30D')
-
   return (
     <Layout>
-      <MainArea activeTime={activeTime} setActiveTime={setActiveTime} />
+      <MainArea />
     </Layout>
   )
 }
 
-function MainArea({ activeTime, setActiveTime }: { activeTime: TimeKey; setActiveTime: (t: TimeKey) => void }) {
-  const [customFrom, setCustomFrom] = useState('2026-11-01')
-  const [customTo, setCustomTo] = useState('2026-12-08')
+function MainArea() {
+  const [analytics, setAnalytics] = useState<AnalyticsResponse | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [nowMs, setNowMs] = useState(() => Date.now())
   const [peakTip, setPeakTip] = useState(false)
   const [incidentTip, setIncidentTip] = useState(false)
 
-  const data = DATASETS[activeTime]
+  const refreshTimerRef = useRef<number | null>(null)
+  const lastRefreshAtRef = useRef<number>(0)
 
-  const donutSegments = data.incidents.reduce<
-    { label: string; pct: number; color: string; offset: number }[]
+  const scheduleSilentRefresh = useCallback(() => {
+    if (refreshTimerRef.current !== null) return
+
+    const elapsed = Date.now() - lastRefreshAtRef.current
+    const waitMs = elapsed >= 2000 ? 0 : 2000 - elapsed
+
+    refreshTimerRef.current = window.setTimeout(() => {
+      refreshTimerRef.current = null
+      lastRefreshAtRef.current = Date.now()
+      getAnalytics()
+        .then(data => {
+          setAnalytics(data)
+        })
+        .catch(() => {
+          // Keep existing analytics on screen if silent refresh fails
+        })
+    }, waitMs)
+  }, [])
+
+  const { status: realtimeStatus } = useRealtime({
+    'report:created': scheduleSilentRefresh,
+    'report:updated': scheduleSilentRefresh,
+    'comment:created': scheduleSilentRefresh,
+  })
+
+  useEffect(() => {
+    return () => {
+      if (refreshTimerRef.current !== null) {
+        window.clearTimeout(refreshTimerRef.current)
+      }
+    }
+  }, [])
+
+  const mappableIncidents = useMemo<MappableIncident[]>(
+    () =>
+      (analytics?.recentActiveIncidents ?? []).filter(
+        (item): item is MappableIncident =>
+          typeof item.latitude === 'number' && typeof item.longitude === 'number',
+      ),
+    [analytics],
+  )
+
+  useEffect(() => {
+    let cancelled = false
+
+    getAnalytics()
+      .then(data => {
+        if (!cancelled) {
+          setAnalytics(data)
+          setError(null)
+          setLoading(false)
+        }
+      })
+      .catch(err => {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : 'Failed to load analytics.')
+          setLoading(false)
+        }
+      })
+
+    const interval = window.setInterval(() => {
+      setNowMs(Date.now())
+    }, 60_000)
+
+    return () => {
+      cancelled = true
+      window.clearInterval(interval)
+    }
+  }, [])
+
+  function handleRetry() {
+    setLoading(true)
+    setError(null)
+    getAnalytics()
+      .then(data => {
+        setAnalytics(data)
+        setError(null)
+      })
+      .catch(err => {
+        setError(err instanceof Error ? err.message : 'Failed to load analytics.')
+      })
+      .finally(() => {
+        setLoading(false)
+      })
+  }
+
+  if (loading) {
+    return (
+      <div className="flex-1 overflow-y-auto p-6">
+        <div className="bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-2xl p-12 flex flex-col items-center justify-center gap-3">
+          <Loader2 size={24} className="text-[#2563EB] animate-spin" />
+          <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
+            Loading live system analytics...
+          </p>
+        </div>
+      </div>
+    )
+  }
+
+  if (error || !analytics) {
+    return (
+      <div className="flex-1 overflow-y-auto p-6">
+        <div className="bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-2xl p-8 text-center max-w-lg mx-auto">
+          <AlertCircle size={24} className="text-[#EF4444] mx-auto mb-2" />
+          <p className="text-sm font-semibold text-[#0F172A] dark:text-[#F8FAFC] mb-1">
+            Could not load analytics
+          </p>
+          <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mb-4">
+            {error ?? 'No analytics data returned.'}
+          </p>
+          <button
+            type="button"
+            onClick={handleRetry}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-semibold transition-colors"
+          >
+            <RefreshCw size={13} />
+            Try again
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  const {
+    summary,
+    byType,
+    reportsPerDay,
+    peakHours,
+    topDay,
+    topLocations,
+    recentActiveIncidents,
+  } = analytics
+
+  const kpiCards: KpiCard[] = [
+    { Icon: Users,         label: 'Total Users',      value: summary.totalUsers.toLocaleString() },
+    { Icon: FileText,      label: 'Total Reports',    value: summary.totalReports.toLocaleString() },
+    { Icon: AlertTriangle, label: 'Active Incidents', value: summary.activeIncidents.toLocaleString() },
+    { Icon: CheckCircle,   label: 'Resolution Rate',  value: `${summary.resolutionRate}%`, accent: true },
+    { Icon: AlertOctagon,  label: 'Severe Incidents', value: summary.severeCount.toLocaleString() },
+    { Icon: MessageCircle, label: 'Total Comments',   value: summary.totalComments.toLocaleString() },
+  ]
+
+  const maxHourCount = peakHours.reduce((max, item) => Math.max(max, item.count), 0)
+  const peakHourEntry = peakHours.reduce(
+    (best, item) => (item.count > best.count ? item : best),
+    peakHours[0] ?? { hour: '12AM', hour24: 0, count: 0 },
+  )
+  const hasHourlyData = maxHourCount > 0
+
+  const maxDayCount = reportsPerDay.reduce((max, item) => Math.max(max, item.count), 0)
+  const hasWeeklyData = maxDayCount > 0
+
+  const donutSegments = byType.reduce<
+    { label: string; count: number; pct: number; color: string; offset: number }[]
   >((acc, item) => {
-    const prevOffset = acc.length > 0 ? acc[acc.length - 1].offset + acc[acc.length - 1].pct : 0
-    acc.push({ ...item, offset: prevOffset })
+    const prevOffset =
+      acc.length > 0 ? acc[acc.length - 1].offset + acc[acc.length - 1].pct : 0
+    acc.push({
+      label: item.type,
+      count: item.count,
+      pct: item.percentage,
+      color: TYPE_CONFIG[item.type].color,
+      offset: prevOffset,
+    })
     return acc
   }, [])
 
@@ -188,68 +235,35 @@ function MainArea({ activeTime, setActiveTime }: { activeTime: TimeKey; setActiv
     <div className="flex-1 overflow-y-auto p-6">
       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-[#0F172A] dark:text-[#F8FAFC]">System Analytics</h1>
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h1 className="text-2xl font-bold text-[#0F172A] dark:text-[#F8FAFC]">System Analytics</h1>
+            <LiveStatusBadge status={realtimeStatus} />
+          </div>
           <p className="text-sm text-[#64748B] dark:text-[#94A3B8] mt-1 max-w-lg">
-            Real-time intelligence on urban mobility patterns, congestion metrics, and user-submitted incident data over the selected timeframe.
+            Real-time intelligence computed from community-submitted traffic reports and activity.
           </p>
         </div>
-        <div className="flex flex-col items-end gap-2 shrink-0">
-          <div className="flex items-center gap-2">
-            {TIME_TABS.map(t => (
-              <button
-                key={t}
-                onClick={() => setActiveTime(t)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                  activeTime === t
-                    ? 'bg-[#2563EB] text-white'
-                    : 'bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] text-[#64748B] dark:text-[#94A3B8] hover:border-[#2563EB]'
-                }`}
-              >
-                {t === 'Custom' ? <span className="flex items-center gap-1"><Calendar size={11} />{t}</span> : t}
-              </button>
-            ))}
-          </div>
-
-          {activeTime === 'Custom' && (
-            <div className="flex items-center gap-2 bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-xl px-3 py-1.5 text-xs">
-              <input
-                type="date"
-                value={customFrom}
-                onChange={e => setCustomFrom(e.target.value)}
-                aria-label="Start date"
-                className="bg-transparent text-[#0F172A] dark:text-[#F8FAFC] outline-none"
-              />
-              <span className="text-[#94A3B8]">→</span>
-              <input
-                type="date"
-                value={customTo}
-                onChange={e => setCustomTo(e.target.value)}
-                aria-label="End date"
-                className="bg-transparent text-[#0F172A] dark:text-[#F8FAFC] outline-none"
-              />
-            </div>
-          )}
+        <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] text-[#0F172A] dark:text-[#F8FAFC] shrink-0">
+          <Calendar size={12} className="text-[#2563EB]" />
+          Last 7 days
         </div>
       </div>
 
-      {/* Stats row */}
+      {/* KPI row */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 mb-6">
-        {data.stats.map(({ Icon, label, value, change, up, unit, accent }) => (
+        {kpiCards.map(({ Icon, label, value, accent }) => (
           <div key={label} className="bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-2xl p-4">
             <div className="flex items-center justify-between mb-2">
-              <p className="text-[10px] text-[#64748B] dark:text-[#94A3B8] uppercase tracking-wider leading-tight">{label}</p>
+              <p className="text-[10px] text-[#64748B] dark:text-[#94A3B8] uppercase tracking-wider leading-tight">
+                {label}
+              </p>
               <Icon size={14} className="text-[#94A3B8]" />
             </div>
             <div className="flex items-end gap-1.5">
-              <span className={`text-xl font-bold ${accent ? 'text-[#22C55E]' : 'text-[#0F172A] dark:text-[#F8FAFC]'}`}>{value}</span>
-              {unit && <span className="text-xs text-[#64748B] dark:text-[#94A3B8] mb-0.5">{unit}</span>}
+              <span className={`text-xl font-bold ${accent ? 'text-[#22C55E]' : 'text-[#0F172A] dark:text-[#F8FAFC]'}`}>
+                {value}
+              </span>
             </div>
-            {change && (
-              <p className={`text-[11px] font-semibold mt-1 flex items-center gap-0.5 ${up === true ? 'text-[#22C55E]' : up === false ? 'text-[#EF4444]' : 'text-[#94A3B8]'}`}>
-                {up === true ? <TrendingUp size={11} /> : up === false ? <TrendingDown size={11} /> : null}
-                {change}
-              </p>
-            )}
           </div>
         ))}
       </div>
@@ -260,11 +274,15 @@ function MainArea({ activeTime, setActiveTime }: { activeTime: TimeKey; setActiv
           <div className="flex items-center gap-2">
             <MapIcon size={16} className="text-[#2563EB]" />
             <h2 className="text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">
-              Urban Congestion Heatmap ({activeTime === 'Custom' ? `${customFrom} – ${customTo}` : data.subtitle})
+              Urban Congestion Heatmap (Live Incidents)
             </h2>
           </div>
           <div className="flex items-center gap-4">
-            {[{ label: 'Severe', color: '#EF4444' }, { label: 'Moderate', color: '#EAB308' }, { label: 'Clear', color: '#22C55E' }].map(l => (
+            {[
+              { label: 'Severe', color: '#EF4444' },
+              { label: 'Moderate', color: '#F97316' },
+              { label: 'Low', color: '#22C55E' },
+            ].map(l => (
               <div key={l.label} className="flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: l.color }} />
                 <span className="text-xs text-[#64748B] dark:text-[#94A3B8]">{l.label}</span>
@@ -274,36 +292,86 @@ function MainArea({ activeTime, setActiveTime }: { activeTime: TimeKey; setActiv
         </div>
 
         <div className="flex flex-col lg:flex-row gap-4">
-          <HeatmapCanvas />
-
-          <div className="lg:w-56 bg-[#0F172A] dark:bg-[#0a0f1a] rounded-xl p-4">
-            <p className="text-[10px] font-bold text-[#94A3B8] uppercase tracking-widest mb-3">Live Incidents Focus</p>
-            <div className="flex flex-col gap-3">
-              {[
-                { Icon: AlertTriangle, color: '#EF4444', label: 'Major Collision', sub: 'I-95 Northbound, 2 lanes blocked' },
-                { Icon: HelpCircle,    color: '#F97316', label: 'Roadwork',         sub: 'Downtown Avenue · Expect delays'  },
-              ].map(item => (
-                <div key={item.label} className="flex items-start gap-2.5">
-                  <div className="w-6 h-6 rounded-md flex items-center justify-center shrink-0" style={{ backgroundColor: item.color + '22' }}>
-                    <item.Icon size={12} style={{ color: item.color }} />
-                  </div>
-                  <div>
-                    <p className="text-xs font-semibold text-white">{item.label}</p>
-                    <p className="text-[10px] text-[#64748B] mt-0.5 leading-snug">{item.sub}</p>
-                  </div>
-                </div>
-              ))}
+          {mappableIncidents.length === 0 ? (
+            <div className="flex-1 rounded-xl min-h-[280px] bg-[#0a1020] flex flex-col items-center justify-center gap-2 p-6 text-center">
+              <MapPin size={22} className="text-[#64748B]" />
+              <p className="text-xs font-semibold text-white">No geolocated active incidents</p>
+              <p className="text-[11px] text-[#94A3B8] max-w-xs">
+                Active or monitoring incidents with coordinates will appear plotted here automatically.
+              </p>
             </div>
+          ) : (
+            <HeatmapCanvas incidents={mappableIncidents} />
+          )}
+
+          <div className="lg:w-72 bg-[#0F172A] dark:bg-[#0a0f1a] rounded-xl p-4">
+            <p className="text-[10px] font-bold text-[#94A3B8] uppercase tracking-widest mb-3">
+              Live Incidents Focus
+            </p>
+            {recentActiveIncidents.length === 0 ? (
+              <p className="text-xs text-[#64748B] italic">
+                No active or monitoring incidents right now.
+              </p>
+            ) : (
+              <div className="flex flex-col gap-3">
+                {recentActiveIncidents.map(item => {
+                  const typeCfg = TYPE_CONFIG[item.type]
+                  const sevStyle = SEVERITY_STYLES[item.severity]
+                  const TypeIcon = typeCfg.Icon
+                  return (
+                    <div key={item.id} className="flex items-start gap-2.5">
+                      <div
+                        className="w-6 h-6 rounded-md flex items-center justify-center shrink-0 mt-0.5"
+                        style={{ backgroundColor: typeCfg.color + '22' }}
+                      >
+                        <TypeIcon size={12} style={{ color: typeCfg.color }} />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs font-semibold text-white truncate">{item.title}</p>
+                          <span
+                            className="text-[9px] font-bold px-1.5 py-0.5 rounded-full shrink-0"
+                            style={{ color: sevStyle.color, backgroundColor: sevStyle.bg }}
+                          >
+                            {sevStyle.label}
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-[#94A3B8] truncate mt-0.5">
+                          {item.location}
+                        </p>
+                        <div className="flex items-center gap-2 mt-1 text-[10px] text-[#64748B]">
+                          <span>{item.type}</span>
+                          <span>·</span>
+                          <span className="text-[#EF4444] font-semibold">{item.delay}</span>
+                          <span>·</span>
+                          <span className="inline-flex items-center gap-0.5">
+                            <Clock size={9} />
+                            {formatRelativeTime(item.createdAt, nowMs)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
           </div>
         </div>
       </div>
 
       {/* Bottom 3 charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-2xl p-5">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-6">
+        {/* Peak Congestion */}
+        <div className="bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-2xl p-5 flex flex-col">
           <div className="flex items-center justify-between mb-4">
-            <h3 className="text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">Peak Congestion</h3>
+            <div className="flex items-center gap-2">
+              <h3 className="text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">Peak Congestion</h3>
+              <span className="text-[10px] bg-[#F1F5F9] dark:bg-[#334155] text-[#64748B] dark:text-[#94A3B8] font-semibold px-2 py-0.5 rounded-full">
+                UTC
+              </span>
+            </div>
             <button
+              type="button"
               onClick={() => setPeakTip(p => !p)}
               aria-label="Toggle peak summary"
               className="text-[#94A3B8] hover:text-[#2563EB] transition-colors"
@@ -313,57 +381,107 @@ function MainArea({ activeTime, setActiveTime }: { activeTime: TimeKey; setActiv
           </div>
           {peakTip && (
             <p className="text-[11px] text-[#2563EB] bg-blue-50 dark:bg-blue-900/20 rounded-lg px-2.5 py-1.5 mb-3">
-              Max load recorded at 5PM ({data.peakHours[11].val}% capacity).
+              {hasHourlyData
+                ? `Highest report volume at ${peakHourEntry.hour} UTC (${peakHourEntry.count} report${peakHourEntry.count === 1 ? '' : 's'}).`
+                : 'No hourly report timestamps recorded yet.'}
             </p>
           )}
-          <div className="flex items-end gap-1 h-28">
-            {data.peakHours.map(({ hour, val }) => (
-              <div key={hour} title={`${hour}: ${val}%`} className="flex-1 flex flex-col items-center gap-1 h-full justify-end">
-                <div
-                  className="w-full rounded-sm transition-all duration-300"
-                  style={{ height: `${val}%`, backgroundColor: val > 80 ? '#EF4444' : val > 60 ? '#EAB308' : '#22C55E', opacity: 0.85 }}
-                />
+          {!hasHourlyData ? (
+            <div className="flex-1 min-h-[140px] flex items-center justify-center text-xs text-[#94A3B8] italic">
+              No hourly report activity yet.
+            </div>
+          ) : (
+            <>
+              <div className="flex items-end gap-1 h-28">
+                {peakHours.map(({ hour, count }) => {
+                  const isPeak = count === maxHourCount && count > 0
+                  const pct = count > 0 ? Math.max(12, Math.round((count / maxHourCount) * 100)) : 4
+                  return (
+                    <div
+                      key={hour}
+                      title={`${hour} UTC: ${count} report${count === 1 ? '' : 's'}`}
+                      className="flex-1 flex flex-col items-center gap-1 h-full justify-end"
+                    >
+                      <div
+                        className="w-full rounded-sm transition-all duration-300"
+                        style={{
+                          height: `${pct}%`,
+                          backgroundColor: isPeak ? '#EF4444' : count > 0 ? '#2563EB' : '#94A3B8',
+                          opacity: isPeak ? 1 : count > 0 ? 0.55 : 0.2,
+                        }}
+                      />
+                    </div>
+                  )
+                })}
               </div>
-            ))}
-          </div>
-          <div className="flex justify-between mt-2">
-            <span className="text-[10px] text-[#94A3B8]">6AM</span>
-            <span className="text-[10px] text-[#94A3B8]">12PM</span>
-            <span className="text-[10px] text-[#94A3B8]">7PM</span>
-          </div>
-          <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-3">
-            Peak hours: <span className="font-semibold text-[#EF4444]">{data.peakNote[0]}</span> and <span className="font-semibold text-[#EF4444]">{data.peakNote[1]}</span>
-          </p>
+              <div className="flex justify-between mt-2">
+                <span className="text-[10px] text-[#94A3B8]">12AM UTC</span>
+                <span className="text-[10px] text-[#94A3B8]">12PM UTC</span>
+                <span className="text-[10px] text-[#94A3B8]">11PM UTC</span>
+              </div>
+              <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-3">
+                Peak hour (UTC):{' '}
+                <span className="font-semibold text-[#EF4444]">
+                  {peakHourEntry.hour} ({peakHourEntry.count})
+                </span>
+              </p>
+            </>
+          )}
         </div>
 
-        <div className="bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-2xl p-5">
+        {/* Weekly Traffic */}
+        <div className="bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-2xl p-5 flex flex-col">
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">Weekly Traffic</h3>
-            <span className="text-[10px] bg-blue-50 dark:bg-blue-900/30 text-[#2563EB] font-semibold px-2 py-0.5 rounded-full">Avg</span>
+            <span className="text-[10px] bg-blue-50 dark:bg-blue-900/30 text-[#2563EB] font-semibold px-2 py-0.5 rounded-full">
+              Last 7 days
+            </span>
           </div>
-          <div className="flex items-end gap-2 h-28">
-            {data.weekly.map(({ day, val }) => {
-              const isPeak = day === data.topDay.slice(0, 3)
-              return (
-                <div key={day} title={`${day}: ${val}%`} className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end">
-                  <div
-                    className="w-full rounded-md transition-all duration-300"
-                    style={{ height: `${val}%`, backgroundColor: '#2563EB', opacity: isPeak ? 1 : 0.35 }}
-                  />
-                  <span className="text-[10px] text-[#94A3B8]">{day}</span>
-                </div>
-              )
-            })}
-          </div>
-          <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-3">
-            Highest traffic: <span className="font-semibold text-[#2563EB]">{data.topDay}</span>
-          </p>
+          {!hasWeeklyData ? (
+            <div className="flex-1 min-h-[140px] flex items-center justify-center text-xs text-[#94A3B8] italic">
+              No reports in the last 7 days.
+            </div>
+          ) : (
+            <>
+              <div className="flex items-end gap-2 h-28">
+                {reportsPerDay.map(({ date, day, count }) => {
+                  const isPeak = Boolean(topDay && topDay.startsWith(day) && count > 0)
+                  const pct = count > 0 ? Math.max(12, Math.round((count / maxDayCount) * 100)) : 4
+                  return (
+                    <div
+                      key={date}
+                      title={`${date} (${day}): ${count} report${count === 1 ? '' : 's'}`}
+                      className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end"
+                    >
+                      <div
+                        className="w-full rounded-md transition-all duration-300"
+                        style={{
+                          height: `${pct}%`,
+                          backgroundColor: '#2563EB',
+                          opacity: isPeak ? 1 : count > 0 ? 0.55 : 0.15,
+                        }}
+                      />
+                      <span className={`text-[10px] ${isPeak ? 'font-bold text-[#2563EB]' : 'text-[#94A3B8]'}`}>
+                        {day}
+                      </span>
+                    </div>
+                  )
+                })}
+              </div>
+              <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-3">
+                Highest traffic:{' '}
+                <span className="font-semibold text-[#2563EB]">{topDay ?? 'None'}</span>
+              </p>
+            </>
+          )}
         </div>
 
-        <div className="bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-2xl p-5">
+        {/* Incident Frequency Donut */}
+        <div className="bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-2xl p-5 flex flex-col">
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">Incident Frequency</h3>
             <button
+              type="button"
               onClick={() => setIncidentTip(p => !p)}
               aria-label="Toggle incident summary"
               className="text-[#94A3B8] hover:text-[#2563EB] transition-colors"
@@ -373,120 +491,133 @@ function MainArea({ activeTime, setActiveTime }: { activeTime: TimeKey; setActiv
           </div>
           {incidentTip && (
             <p className="text-[11px] text-[#2563EB] bg-blue-50 dark:bg-blue-900/20 rounded-lg px-2.5 py-1.5 mb-3">
-              {data.totalIncidents} verified incidents across {data.subtitle}.
+              {summary.totalReports} total report{summary.totalReports === 1 ? '' : 's'} recorded in database.
             </p>
           )}
-          <div className="flex items-center gap-4">
-            <div className="relative w-24 h-24 shrink-0">
-              <svg viewBox="0 0 36 36" className="w-full h-full -rotate-90">
-                {donutSegments.map(({ label, pct, color, offset }) => (
-                  <circle
-                    key={label}
-                    cx="18"
-                    cy="18"
-                    r="15.9"
-                    fill="none"
-                    stroke={color}
-                    strokeWidth="3.5"
-                    strokeDasharray={`${pct} ${100 - pct}`}
-                    strokeDashoffset={-offset}
-                  />
+          {summary.totalReports === 0 ? (
+            <div className="flex-1 min-h-[140px] flex items-center justify-center text-xs text-[#94A3B8] italic">
+              No incidents recorded yet.
+            </div>
+          ) : (
+            <div className="flex items-center gap-4 my-auto">
+              <div className="relative w-24 h-24 shrink-0">
+                <svg viewBox="0 0 36 36" className="w-full h-full -rotate-90">
+                  {donutSegments.map(({ label, pct, color, offset }) => (
+                    <circle
+                      key={label}
+                      cx="18"
+                      cy="18"
+                      r="15.9"
+                      fill="none"
+                      stroke={color}
+                      strokeWidth="3.5"
+                      strokeDasharray={`${pct} ${100 - pct}`}
+                      strokeDashoffset={-offset}
+                    />
+                  ))}
+                </svg>
+                <div className="absolute inset-0 flex flex-col items-center justify-center">
+                  <span className="text-base font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                    {summary.totalReports}
+                  </span>
+                  <span className="text-[9px] text-[#94A3B8]">total</span>
+                </div>
+              </div>
+              <div className="flex flex-col gap-2 flex-1">
+                {donutSegments.map(({ label, count, pct, color }) => (
+                  <div key={label} className="flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: color }} />
+                    <span className="text-[11px] text-[#64748B] dark:text-[#94A3B8] flex-1">{label}</span>
+                    <span className="text-[11px] text-[#94A3B8]">{count}</span>
+                    <span className="text-[11px] font-bold text-[#0F172A] dark:text-[#F8FAFC] w-9 text-right">
+                      {pct}%
+                    </span>
+                  </div>
                 ))}
-              </svg>
-              <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="text-base font-bold text-[#0F172A] dark:text-[#F8FAFC]">{data.totalIncidents}</span>
-                <span className="text-[9px] text-[#94A3B8]">total</span>
               </div>
             </div>
-            <div className="flex flex-col gap-2 flex-1">
-              {data.incidents.map(({ label, pct, color }) => (
-                <div key={label} className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: color }} />
-                  <span className="text-[11px] text-[#64748B] dark:text-[#94A3B8] flex-1">{label}</span>
-                  <span className="text-[11px] font-bold text-[#0F172A] dark:text-[#F8FAFC]">{pct}%</span>
-                </div>
-              ))}
-            </div>
-          </div>
+          )}
         </div>
+      </div>
+
+      {/* Top Locations */}
+      <div className="bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-2xl p-5">
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">Top Reported Locations</h3>
+          <span className="text-[10px] text-[#94A3B8] uppercase tracking-wider">By report count</span>
+        </div>
+        {topLocations.length === 0 ? (
+          <p className="text-xs text-[#94A3B8] italic">No location data recorded yet.</p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
+            {topLocations.map(loc => (
+              <div
+                key={loc.location}
+                className="bg-[#F8FAFC] dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#334155] rounded-xl px-3.5 py-3 flex items-center justify-between gap-2"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <MapPin size={13} className="text-[#2563EB] shrink-0" />
+                  <span className="text-xs font-medium text-[#0F172A] dark:text-[#F8FAFC] truncate">
+                    {loc.location}
+                  </span>
+                </div>
+                <span className="text-xs font-bold text-[#2563EB] shrink-0">{loc.count}</span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   )
 }
 
-function seededRandom(seed: number) {
-  let s = seed
-  return () => {
-    s = (s * 16807) % 2147483647
-    return (s - 1) / 2147483646
-  }
+interface ProjectedPoint {
+  x: number
+  y: number
+  color: string
+  label: string
+  intensity: number
 }
 
-const HOTSPOTS = [
-  { x: 0.38, y: 0.32, r: 0.18, intensity: 1.0 },
-  { x: 0.42, y: 0.36, r: 0.12, intensity: 0.95 },
-  { x: 0.52, y: 0.48, r: 0.22, intensity: 0.85 },
-  { x: 0.48, y: 0.52, r: 0.14, intensity: 0.80 },
-  { x: 0.55, y: 0.44, r: 0.10, intensity: 0.75 },
-  { x: 0.25, y: 0.60, r: 0.15, intensity: 0.55 },
-  { x: 0.70, y: 0.35, r: 0.13, intensity: 0.50 },
-  { x: 0.65, y: 0.65, r: 0.16, intensity: 0.45 },
-  { x: 0.15, y: 0.40, r: 0.11, intensity: 0.30 },
-  { x: 0.80, y: 0.55, r: 0.12, intensity: 0.25 },
-  { x: 0.30, y: 0.75, r: 0.10, intensity: 0.20 },
-  { x: 0.75, y: 0.20, r: 0.09, intensity: 0.22 },
-  { x: 0.20, y: 0.20, r: 0.08, intensity: 0.15 },
-  { x: 0.85, y: 0.75, r: 0.09, intensity: 0.18 },
-  { x: 0.60, y: 0.15, r: 0.07, intensity: 0.12 },
-  { x: 0.10, y: 0.80, r: 0.06, intensity: 0.10 },
-]
+function projectIncidents(incidents: MappableIncident[]): ProjectedPoint[] {
+  if (incidents.length === 0) return []
 
-const INCIDENTS_MAP: { x: number; y: number; type: 'accident' | 'construction' | 'congestion'; label: string }[] = [
-  { x: 0.40, y: 0.30, type: 'accident', label: 'I-95 Collision' },
-  { x: 0.55, y: 0.50, type: 'congestion', label: 'Downtown Jam' },
-  { x: 0.25, y: 0.58, type: 'construction', label: 'Main St Work' },
-  { x: 0.70, y: 0.33, type: 'accident', label: 'Hwy 7 Fender' },
-  { x: 0.65, y: 0.68, type: 'congestion', label: 'Ring Rd Slow' },
-]
+  let minLat = incidents[0].latitude
+  let maxLat = incidents[0].latitude
+  let minLng = incidents[0].longitude
+  let maxLng = incidents[0].longitude
 
-const ROADS: [number, number, number, number, number, boolean][] = [
-  [0, 0.38, 1, 0.38, 3, true],
-  [0, 0.62, 1, 0.62, 3, true],
-  [0.35, 0, 0.35, 1, 3, true],
-  [0.65, 0, 0.65, 1, 3, true],
-  [0, 0.20, 1, 0.20, 1.5, false],
-  [0, 0.50, 1, 0.50, 2, false],
-  [0, 0.80, 1, 0.80, 1.5, false],
-  [0.15, 0, 0.15, 1, 1.5, false],
-  [0.50, 0, 0.50, 1, 2, false],
-  [0.85, 0, 0.85, 1, 1.5, false],
-  [0.10, 0.10, 0.55, 0.55, 1, false],
-  [0.90, 0.10, 0.45, 0.55, 1, false],
-  [0.10, 0.90, 0.55, 0.45, 1, false],
-  [0.90, 0.90, 0.45, 0.45, 1, false],
-  [0, 0.30, 0.50, 0.30, 0.8, false],
-  [0.50, 0.30, 1, 0.30, 0.8, false],
-  [0, 0.45, 0.50, 0.45, 0.8, false],
-  [0, 0.55, 0.50, 0.55, 0.8, false],
-  [0, 0.70, 1, 0.70, 0.8, false],
-  [0.25, 0, 0.25, 0.50, 0.8, false],
-  [0.25, 0.50, 0.25, 1, 0.8, false],
-  [0.42, 0, 0.42, 1, 0.8, false],
-  [0.58, 0, 0.58, 1, 0.8, false],
-  [0.75, 0, 0.75, 1, 0.8, false],
-]
+  for (const inc of incidents) {
+    if (inc.latitude < minLat) minLat = inc.latitude
+    if (inc.latitude > maxLat) maxLat = inc.latitude
+    if (inc.longitude < minLng) minLng = inc.longitude
+    if (inc.longitude > maxLng) maxLng = inc.longitude
+  }
 
-const STREET_LABELS: { x: number; y: number; text: string; angle: number }[] = [
-  { x: 0.12, y: 0.37, text: 'I-95 NORTH', angle: 0 },
-  { x: 0.78, y: 0.61, text: 'I-95 SOUTH', angle: 0 },
-  { x: 0.34, y: 0.08, text: 'HWY 7', angle: 90 },
-  { x: 0.64, y: 0.08, text: 'COASTAL BLVD', angle: 90 },
-  { x: 0.12, y: 0.49, text: 'MAIN ST', angle: 0 },
-  { x: 0.49, y: 0.88, text: 'DOWNTOWN AVE', angle: 90 },
-  { x: 0.78, y: 0.19, text: 'RING RD', angle: 0 },
-]
+  const latSpan = maxLat - minLat
+  const lngSpan = maxLng - minLng
 
-function drawHeatmapFrame(canvas: HTMLCanvasElement, time: number) {
+  return incidents.map(inc => {
+    const nx = lngSpan > 0.0001 ? (inc.longitude - minLng) / lngSpan : 0.5
+    const ny = latSpan > 0.0001 ? (maxLat - inc.latitude) / latSpan : 0.5
+    const intensity =
+      inc.severity === 'SEVERE' ? 1.0 : inc.severity === 'MODERATE' ? 0.72 : 0.45
+
+    return {
+      x: 0.14 + nx * 0.72,
+      y: 0.16 + ny * 0.68,
+      color: SEVERITY_COLOR[inc.severity],
+      label: inc.location,
+      intensity,
+    }
+  })
+}
+
+function drawHeatmapFrame(
+  canvas: HTMLCanvasElement,
+  points: ProjectedPoint[],
+  time: number,
+) {
   const ctx = canvas.getContext('2d')
   if (!ctx) return
 
@@ -496,222 +627,80 @@ function drawHeatmapFrame(canvas: HTMLCanvasElement, time: number) {
   const dpr = window.devicePixelRatio || 1
 
   ctx.clearRect(0, 0, W, H)
-
   ctx.fillStyle = '#0a1020'
   ctx.fillRect(0, 0, W, H)
 
-  const rand = seededRandom(42)
-  ctx.globalAlpha = 0.08
-  for (let bx = 0; bx < W; bx += 18 * dpr) {
-    for (let by = 0; by < H; by += 18 * dpr) {
-      const v = rand()
-      if (v > 0.5) {
-        ctx.fillStyle = v > 0.8 ? '#1a2540' : '#0e1830'
-        ctx.fillRect(bx, by, 16 * dpr, 16 * dpr)
-      }
-    }
-  }
-  ctx.globalAlpha = 1
-
-  ROADS.forEach(([x1, y1, x2, y2, w, isHwy]) => {
-    ctx.beginPath()
-    ctx.moveTo(x1 * W, y1 * H)
-    ctx.lineTo(x2 * W, y2 * H)
-    ctx.strokeStyle = isHwy ? 'rgba(55, 80, 120, 0.6)' : 'rgba(40, 60, 90, 0.35)'
-    ctx.lineWidth = w * dpr
-    ctx.stroke()
-
-    if (isHwy) {
-      ctx.beginPath()
-      ctx.moveTo(x1 * W, y1 * H)
-      ctx.lineTo(x2 * W, y2 * H)
-      ctx.strokeStyle = 'rgba(80, 120, 180, 0.15)'
-      ctx.lineWidth = 1 * dpr
-      ctx.setLineDash([6 * dpr, 8 * dpr])
-      ctx.stroke()
-      ctx.setLineDash([])
-    }
-  })
-
-  const heatCanvas = document.createElement('canvas')
-  heatCanvas.width = W
-  heatCanvas.height = H
-  const hctx = heatCanvas.getContext('2d')
-  if (hctx) {
-    HOTSPOTS.forEach(spot => {
-      const cx = spot.x * W
-      const cy = spot.y * H
-      const maxR = spot.r * Math.max(W, H)
-      const pulse = 1 + Math.sin(time * 0.001 + spot.x * 20 + spot.y * 30) * 0.08
-      const alpha = spot.intensity * pulse
-
-      const grad = hctx.createRadialGradient(cx, cy, 0, cx, cy, maxR)
-      grad.addColorStop(0, `rgba(0,0,0,${alpha})`)
-      grad.addColorStop(0.4, `rgba(0,0,0,${alpha * 0.6})`)
-      grad.addColorStop(0.7, `rgba(0,0,0,${alpha * 0.25})`)
-      grad.addColorStop(1, 'rgba(0,0,0,0)')
-
-      hctx.fillStyle = grad
-      hctx.beginPath()
-      hctx.arc(cx, cy, maxR, 0, Math.PI * 2)
-      hctx.fill()
-    })
-
-    const imgData = hctx.getImageData(0, 0, W, H)
-    const d = imgData.data
-    for (let i = 0; i < d.length; i += 4) {
-      const val = d[i + 3] / 255
-      let r: number, g: number, b: number
-      if (val > 0.7) {
-        const t = (val - 0.7) / 0.3
-        r = 200 + t * 55
-        g = 40 + (1 - t) * 40
-        b = 20
-      } else if (val > 0.45) {
-        const t = (val - 0.45) / 0.25
-        r = 220 + t * 30
-        g = 120 - t * 80
-        b = 20 + (1 - t) * 10
-      } else if (val > 0.25) {
-        const t = (val - 0.25) / 0.2
-        r = 180 + t * 40
-        g = 180 - t * 60
-        b = 20
-      } else if (val > 0.08) {
-        const t = (val - 0.08) / 0.17
-        r = 20 + t * 160
-        g = 160 + t * 20
-        b = 40 - t * 20
-      } else {
-        d[i + 3] = 0
-        continue
-      }
-      d[i] = r
-      d[i + 1] = g
-      d[i + 2] = b
-      d[i + 3] = Math.min(255, val * 400)
-    }
-    hctx.putImageData(imgData, 0, 0)
-
-    ctx.globalAlpha = 0.75
-    ctx.drawImage(heatCanvas, 0, 0)
-    ctx.globalAlpha = 1
-  }
-
-  ROADS.forEach(([x1, y1, x2, y2, w, isHwy]) => {
-    if (!isHwy) return
-    ctx.beginPath()
-    ctx.moveTo(x1 * W, y1 * H)
-    ctx.lineTo(x2 * W, y2 * H)
-    ctx.strokeStyle = 'rgba(120, 160, 220, 0.25)'
-    ctx.lineWidth = (w + 1) * dpr
-    ctx.stroke()
-  })
-
-  ctx.font = `bold ${8 * dpr}px "Inter", system-ui, sans-serif`
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  STREET_LABELS.forEach(({ x, y, text, angle }) => {
-    ctx.save()
-    ctx.translate(x * W, y * H)
-    ctx.rotate((angle * Math.PI) / 180)
-    const tw = ctx.measureText(text).width + 8 * dpr
-    ctx.fillStyle = 'rgba(10, 16, 32, 0.75)'
-    ctx.beginPath()
-    ctx.roundRect(-tw / 2, -6 * dpr, tw, 12 * dpr, 3 * dpr)
-    ctx.fill()
-    ctx.fillStyle = 'rgba(148, 163, 184, 0.8)'
-    ctx.fillText(text, 0, 0)
-    ctx.restore()
-  })
-
-  INCIDENTS_MAP.forEach(({ x, y, type }) => {
-    const cx = x * W
-    const cy = y * H
-    const pulse = Math.sin(time * 0.003 + x * 50) * 0.5 + 0.5
-    const color = type === 'accident' ? '#EF4444' : type === 'congestion' ? '#EAB308' : '#F97316'
-
-    ctx.beginPath()
-    ctx.arc(cx, cy, (10 + pulse * 8) * dpr, 0, Math.PI * 2)
-    ctx.globalAlpha = 0.15 - pulse * 0.1
-    ctx.fillStyle = color
-    ctx.fill()
-    ctx.globalAlpha = 1
-
-    ctx.beginPath()
-    ctx.arc(cx, cy, 6 * dpr, 0, Math.PI * 2)
-    ctx.globalAlpha = 0.3
-    ctx.fillStyle = color
-    ctx.fill()
-    ctx.globalAlpha = 1
-
-    ctx.beginPath()
-    ctx.arc(cx, cy, 3.5 * dpr, 0, Math.PI * 2)
-    ctx.fillStyle = color
-    ctx.fill()
-
-    ctx.beginPath()
-    ctx.arc(cx, cy, 1.5 * dpr, 0, Math.PI * 2)
-    ctx.fillStyle = '#fff'
-    ctx.fill()
-
-    if (type === 'accident') {
-      ctx.beginPath()
-      ctx.moveTo(cx, cy - 5 * dpr)
-      ctx.lineTo(cx + 4 * dpr, cy + 2 * dpr)
-      ctx.lineTo(cx - 4 * dpr, cy + 2 * dpr)
-      ctx.closePath()
-      ctx.strokeStyle = '#fff'
-      ctx.lineWidth = 1 * dpr
-      ctx.globalAlpha = 0.7
-      ctx.stroke()
-      ctx.globalAlpha = 1
-    }
-  })
-
-  const compassX = W - 30 * dpr
-  const compassY = 25 * dpr
-  ctx.beginPath()
-  ctx.arc(compassX, compassY, 12 * dpr, 0, Math.PI * 2)
-  ctx.fillStyle = 'rgba(10, 16, 32, 0.8)'
-  ctx.strokeStyle = 'rgba(100, 116, 139, 0.4)'
+  // Subtle coordinate grid
+  ctx.strokeStyle = 'rgba(59, 130, 246, 0.08)'
   ctx.lineWidth = 1 * dpr
-  ctx.fill()
-  ctx.stroke()
+  const step = 36 * dpr
+  for (let gx = step; gx < W; gx += step) {
+    ctx.beginPath()
+    ctx.moveTo(gx, 0)
+    ctx.lineTo(gx, H)
+    ctx.stroke()
+  }
+  for (let gy = step; gy < H; gy += step) {
+    ctx.beginPath()
+    ctx.moveTo(0, gy)
+    ctx.lineTo(W, gy)
+    ctx.stroke()
+  }
+
+  // Soft radial thermal glow around plotted coordinates
+  for (const pt of points) {
+    const cx = pt.x * W
+    const cy = pt.y * H
+    const radius = (42 + pt.intensity * 26) * dpr
+    const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius)
+    grad.addColorStop(0, `${pt.color}66`)
+    grad.addColorStop(0.45, `${pt.color}28`)
+    grad.addColorStop(1, 'rgba(0,0,0,0)')
+    ctx.fillStyle = grad
+    ctx.beginPath()
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2)
+    ctx.fill()
+  }
+
+  // Pulsing incident markers + location captions
   ctx.font = `bold ${9 * dpr}px "Inter", system-ui, sans-serif`
-  ctx.fillStyle = '#94A3B8'
   ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  ctx.fillText('N', compassX, compassY - 1 * dpr)
+  ctx.textBaseline = 'bottom'
 
-  ctx.beginPath()
-  ctx.moveTo(compassX, compassY - 10 * dpr)
-  ctx.lineTo(compassX + 2.5 * dpr, compassY - 6 * dpr)
-  ctx.lineTo(compassX - 2.5 * dpr, compassY - 6 * dpr)
-  ctx.closePath()
-  ctx.fillStyle = '#EF4444'
-  ctx.fill()
+  points.forEach((pt, idx) => {
+    const cx = pt.x * W
+    const cy = pt.y * H
+    const pulse = Math.sin(time * 0.003 + idx * 1.4) * 0.5 + 0.5
 
-  const scaleY = H - 15 * dpr
-  ctx.beginPath()
-  ctx.moveTo(15 * dpr, scaleY)
-  ctx.lineTo(75 * dpr, scaleY)
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.5)'
-  ctx.lineWidth = 1.5 * dpr
-  ctx.stroke()
-  ctx.beginPath()
-  ctx.moveTo(15 * dpr, scaleY - 3 * dpr)
-  ctx.lineTo(15 * dpr, scaleY + 3 * dpr)
-  ctx.moveTo(75 * dpr, scaleY - 3 * dpr)
-  ctx.lineTo(75 * dpr, scaleY + 3 * dpr)
-  ctx.stroke()
-  ctx.font = `${7 * dpr}px "Inter", system-ui, sans-serif`
-  ctx.fillStyle = 'rgba(148, 163, 184, 0.6)'
-  ctx.textAlign = 'center'
-  ctx.fillText('2 km', 45 * dpr, scaleY - 6 * dpr)
+    ctx.beginPath()
+    ctx.arc(cx, cy, (9 + pulse * 6) * dpr, 0, Math.PI * 2)
+    ctx.globalAlpha = 0.25 - pulse * 0.15
+    ctx.fillStyle = pt.color
+    ctx.fill()
+    ctx.globalAlpha = 1
+
+    ctx.beginPath()
+    ctx.arc(cx, cy, 5 * dpr, 0, Math.PI * 2)
+    ctx.fillStyle = pt.color
+    ctx.fill()
+
+    ctx.beginPath()
+    ctx.arc(cx, cy, 2 * dpr, 0, Math.PI * 2)
+    ctx.fillStyle = '#FFFFFF'
+    ctx.fill()
+
+    const shortLabel = pt.label.length > 26 ? `${pt.label.slice(0, 24)}…` : pt.label
+    const tw = ctx.measureText(shortLabel).width + 10 * dpr
+    ctx.fillStyle = 'rgba(10, 16, 32, 0.82)'
+    ctx.beginPath()
+    ctx.roundRect(cx - tw / 2, cy - 22 * dpr, tw, 14 * dpr, 4 * dpr)
+    ctx.fill()
+    ctx.fillStyle = '#E2E8F0'
+    ctx.fillText(shortLabel, cx, cy - 10 * dpr)
+  })
 }
 
-function HeatmapCanvas() {
+function HeatmapCanvas({ incidents }: { incidents: MappableIncident[] }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
 
@@ -720,6 +709,7 @@ function HeatmapCanvas() {
     const canvas = canvasRef.current
     if (!container || !canvas) return
 
+    const points = projectIncidents(incidents)
     let frameId = 0
 
     const resize = () => {
@@ -732,7 +722,7 @@ function HeatmapCanvas() {
     }
 
     const renderLoop = (time: number) => {
-      drawHeatmapFrame(canvas, time)
+      drawHeatmapFrame(canvas, points, time)
       frameId = requestAnimationFrame(renderLoop)
     }
 
@@ -745,7 +735,7 @@ function HeatmapCanvas() {
       ro.disconnect()
       cancelAnimationFrame(frameId)
     }
-  }, [])
+  }, [incidents])
 
   return (
     <div ref={containerRef} className="flex-1 rounded-xl overflow-hidden relative min-h-[280px] bg-[#0a1020]">

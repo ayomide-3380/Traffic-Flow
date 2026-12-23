@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import {
   Map as MapIcon, Navigation, AlertTriangle, BarChart2, User,
-  HelpCircle, LogOut, Sparkles, X, Check
+  HelpCircle, LogIn, LogOut, Sparkles, X, Check
 } from 'lucide-react'
 import { useNavigate, useLocation, Link } from 'react-router-dom'
 import { useAppState } from '../context/appState'
+import { clearAuth, getToken } from '../lib/api'
 
 const SIDEBAR_NAV = [
   { Icon: MapIcon,       label: 'Map View',        to: '/dashboard'     },
@@ -26,6 +27,7 @@ export function Sidebar({ sidebarOpen, setSidebarOpen }: {
   const [showHelp, setShowHelp] = useState(false)
 
   const isPremium = profile.plan === 'Premium Fleet'
+  const isLoggedIn = Boolean(getToken())
 
   return (
     <>
@@ -100,16 +102,30 @@ export function Sidebar({ sidebarOpen, setSidebarOpen }: {
             <HelpCircle size={16} />
             Help
           </button>
-          <button
-            onClick={() => {
-              setSidebarOpen(false)
-              navigate('/login')
-            }}
-            className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-sm text-[#64748B] dark:text-[#94A3B8] hover:text-[#EF4444] hover:bg-[#FEF2F2] dark:hover:bg-[#1E293B] transition-colors"
-          >
-            <LogOut size={16} />
-            Sign Out
-          </button>
+          {isLoggedIn ? (
+            <button
+              onClick={() => {
+                clearAuth()
+                setSidebarOpen(false)
+                navigate('/login')
+              }}
+              className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-sm text-[#64748B] dark:text-[#94A3B8] hover:text-[#EF4444] hover:bg-[#FEF2F2] dark:hover:bg-[#1E293B] transition-colors"
+            >
+              <LogOut size={16} />
+              Sign Out
+            </button>
+          ) : (
+            <button
+              onClick={() => {
+                setSidebarOpen(false)
+                navigate('/login')
+              }}
+              className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-sm text-[#64748B] dark:text-[#94A3B8] hover:text-[#2563EB] hover:bg-[#EFF6FF] dark:hover:bg-[#1E293B] transition-colors"
+            >
+              <LogIn size={16} />
+              Sign In
+            </button>
+          )}
         </div>
       </aside>
 

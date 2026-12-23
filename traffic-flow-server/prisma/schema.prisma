@@ -7,17 +7,93 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum IncidentType {
+  Accident
+  Construction
+  Congestion
+  Breakdown
+}
+
+enum Severity {
+  SEVERE
+  MODERATE
+  LOW
+}
+
+enum ReportStatus {
+  Active
+  Monitoring
+  Resolved
+}
+
 model User {
-  id          String   @id @default(uuid())
-  name        String
-  email       String   @unique
+  id           String       @id @default(uuid())
+  name         String
+  email        String       @unique
   passwordHash String
-  role        String   @default("Urban Intelligence Operator")
-  plan        String   @default("Pro Member")
-  avatar      String   @default("https://i.pravatar.cc/120?img=8")
-  mapStyle    String   @default("Vector Terrain")
-  pushNotifs  Boolean  @default(true)
-  delayThresh Int      @default(15)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  role         String       @default("Urban Intelligence Operator")
+  plan         String       @default("Pro Member")
+  avatar       String       @default("https://i.pravatar.cc/120?img=8")
+  mapStyle     String       @default("Vector Terrain")
+  pushNotifs   Boolean      @default(true)
+  delayThresh  Int          @default(15)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  reports      Report[]
+  votes        ReportVote[]
+  comments     Comment[]
+}
+
+model Report {
+  id             String       @id @default(uuid())
+  type           IncidentType
+  title          String
+  location       String
+  desc           String
+  latitude       Float?
+  longitude      Float?
+  affectedRoutes String[]     @default([])
+  severity       Severity
+  status         ReportStatus @default(Active)
+  duration       String       @default("Ongoing")
+  delay          String
+  verified       Int          @default(1)
+  upvotes        Int          @default(1)
+  authorId       String?
+  author         User?        @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  votes          ReportVote[]
+  comments       Comment[]
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([status])
+  @@index([type])
+  @@index([createdAt])
+}
+
+model ReportVote {
+  id        String   @id @default(uuid())
+  reportId  String
+  userId    String
+  value     Int
+  report    Report   @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([reportId, userId])
+  @@index([userId])
+}
+
+model Comment {
+  id        String   @id @default(uuid())
+  reportId  String
+  userId    String
+  text      String
+  report    Report   @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([reportId, createdAt])
 }

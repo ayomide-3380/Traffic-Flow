@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Eye, EyeOff, Navigation, Mail, Lock, User, AlertCircle, CheckCircle } from 'lucide-react'
 import { useAppState } from '../context/appState'
+import { api } from '../lib/api'
 
 export default function Register() {
   const navigate = useNavigate()
@@ -24,19 +25,37 @@ export default function Register() {
   const strengthLabel = ['', 'Weak', 'Fair', 'Strong']
   const strengthColor = ['', '#EF4444', '#EAB308', '#22C55E']
 
-  function handleSubmit() {
+  async function handleSubmit() {
     setError('')
-    if (!name.trim())                    return setError('Please enter your full name.')
-    if (!email.trim())                   return setError('Please enter your email.')
-    if (password.length < 6)             return setError('Password must be at least 6 characters.')
-    if (password !== confirm)            return setError('Passwords do not match.')
+    if (!name.trim())         return setError('Please enter your full name.')
+    if (!email.trim())        return setError('Please enter your email.')
+    if (password.length < 6)  return setError('Password must be at least 6 characters.')
+    if (password !== confirm) return setError('Passwords do not match.')
 
     setLoading(true)
-    setTimeout(() => {
-      updateProfile({ name: name.trim(), email: email.trim() })
-      setLoading(false)
+    try {
+      const { accessToken, user } = await api.register({ name, email, password })
+      localStorage.setItem('token', accessToken)
+      localStorage.setItem('user', JSON.stringify(user))
+      updateProfile({
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        avatar: user.avatar,
+        pushNotifs: user.pushNotifs,
+        delayThresh: user.delayThresh,
+        plan: user.plan === 'Premium Fleet' ? 'Premium Fleet' : 'Pro Member',
+        mapStyle:
+          user.mapStyle === 'Satellite' || user.mapStyle === 'Standard'
+            ? user.mapStyle
+            : 'Vector Terrain',
+      })
       navigate('/dashboard')
-    }, 800)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not create account.')
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (
@@ -166,7 +185,7 @@ export default function Register() {
                 type={showConfirm ? 'text' : 'password'}
                 value={confirm}
                 onChange={e => setConfirm(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && handleSubmit()}
+                onKeyDown={e => { if (e.key === 'Enter') void handleSubmit() }}
                 placeholder="Re-enter your password"
                 aria-label="Confirm password"
                 className={`w-full pl-10 pr-11 py-3 bg-white/[0.06] border rounded-xl text-sm text-white placeholder-gray-500 outline-none transition-colors ${
@@ -193,7 +212,7 @@ export default function Register() {
 
           {/* Submit */}
           <button
-            onClick={handleSubmit}
+            onClick={() => void handleSubmit()}
             disabled={loading}
             className="w-full flex items-center justify-center gap-2 bg-[#2563EB] hover:bg-blue-700 disabled:opacity-60 disabled:cursor-not-allowed text-white font-semibold py-3 rounded-xl text-sm transition-colors mb-6"
           >

@@ -1,4 +1,4 @@
-import { useState, useEffect, type ReactNode } from 'react'
+import { useState, useEffect, useCallback, type ReactNode } from 'react'
 import {
   AppStateContext,
   INITIAL_REPORTS,
@@ -137,9 +137,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setNotifications(prev => prev.map(n => (n.id === id ? { ...n, read: true } : n)))
   }
 
-  function updateProfile(patch: Partial<UserProfile>) {
+  const updateProfile = useCallback((patch: Partial<UserProfile>) => {
     setProfile(prev => ({ ...prev, ...patch }))
-  }
+  }, [])
 
   return (
     <AppStateContext.Provider
