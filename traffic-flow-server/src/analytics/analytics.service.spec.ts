@@ -4,6 +4,7 @@ import { IncidentType, ReportStatus, Severity } from '@prisma/client';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import { PrismaService } from '../prisma/prisma.service';
+import { DEMO_USER_EMAIL } from '../reports/report-expiry';
 import { AnalyticsController } from './analytics.controller';
 import { AnalyticsService } from './analytics.service';
 
@@ -177,6 +178,17 @@ describe('AnalyticsService', () => {
     expect(result.peakHours[8]).toEqual({ hour: '8AM', hour24: 8, count: 6 });
     expect(result.peakHours[17]).toEqual({ hour: '5PM', hour24: 17, count: 4 });
     expect(result.recentActiveIncidents).toEqual([recentItem]);
+    expect(prisma.report.count).toHaveBeenCalledWith({
+      where: expect.objectContaining({ isDemo: false }),
+    });
+    expect(prisma.user.count).toHaveBeenCalledWith({
+      where: { email: { not: DEMO_USER_EMAIL } },
+    });
+    expect(prisma.comment.count).toHaveBeenCalledWith({
+      where: {
+        report: expect.objectContaining({ isDemo: false }),
+      },
+    });
   });
 
   it('fills missing days with zero across the trailing 7-day window and picks topDay', async () => {

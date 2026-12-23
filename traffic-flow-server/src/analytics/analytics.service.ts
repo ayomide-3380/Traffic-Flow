@@ -1,6 +1,12 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { IncidentType, ReportStatus, Severity } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  DEMO_USER_EMAIL,
+  getReportCutoffDate,
+  getReportTtlHours,
+} from '../reports/report-expiry';
 import type {
   AnalyticsResponse,
   DailyReportPoint,
@@ -65,11 +71,21 @@ function formatHourLabel(hour24: number): string {
 
 @Injectable()
 export class AnalyticsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly configService?: ConfigService,
+  ) {}
 
   async getAnalytics(
     referenceDate: Date = new Date(),
   ): Promise<AnalyticsResponse> {
+    const ttlHours = getReportTtlHours(this.configService);
+    const cutoff = getReportCutoffDate(referenceDate, ttlHours);
+    const activeRealWhere = {
+      isDemo: false,
+      createdAt: { gte: cutoff },
+    };
+
     const startOfTodayUtc = new Date(
       Date.UTC(
         referenceDate.getUTCFullYear(),
@@ -83,6 +99,8 @@ export class AnalyticsService {
     const endOfTodayUtc = new Date(startOfTodayUtc);
     endOfTodayUtc.setUTCDate(endOfTodayUtc.getUTCDate() + 1);
 
+    const dailyFloor = cutoff > sevenDaysStart ? cutoff : sevenDaysStart;
+
     const [
       totalReports,
       totalUsers,
@@ -95,23 +113,35 @@ export class AnalyticsService {
       hourlyRows,
       recentActiveIncidents,
     ] = await Promise.all([
-      this.prisma.report.count(),
-      this.prisma.user.count(),
-      this.prisma.comment.count(),
+      this.prisma.report.count({ where: activeRealWhere }),
+      this.prisma.user.count({
+        where: {
+          email: { not: DEMO_USER_EMAIL },
+        },
+      }),
+      this.prisma.comment.count({
+        where: {
+          report: activeRealWhere,
+        },
+      }),
       this.prisma.report.groupBy({
         by: ['type'],
+        where: activeRealWhere,
         _count: { _all: true },
       }),
       this.prisma.report.groupBy({
         by: ['severity'],
+        where: activeRealWhere,
         _count: { _all: true },
       }),
       this.prisma.report.groupBy({
         by: ['status'],
+        where: activeRealWhere,
         _count: { _all: true },
       }),
       this.prisma.report.groupBy({
         by: ['location'],
+        where: activeRealWhere,
         _count: { location: true },
         orderBy: { _count: { location: 'desc' } },
         take: 5,
@@ -120,7 +150,8 @@ export class AnalyticsService {
         SELECT TO_CHAR(DATE_TRUNC('day', "createdAt"), 'YYYY-MM-DD') AS day,
                COUNT(*)::int AS count
         FROM "Report"
-        WHERE "createdAt" >= ${sevenDaysStart}
+        WHERE "isDemo" = false
+          AND "createdAt" >= ${dailyFloor}
           AND "createdAt" < ${endOfTodayUtc}
         GROUP BY 1
         ORDER BY 1 ASC
@@ -129,11 +160,14 @@ export class AnalyticsService {
         SELECT EXTRACT(HOUR FROM "createdAt")::int AS hour,
                COUNT(*)::int AS count
         FROM "Report"
+        WHERE "isDemo" = false
+          AND "createdAt" >= ${cutoff}
         GROUP BY 1
         ORDER BY 1 ASC
       `,
       this.prisma.report.findMany({
         where: {
+          ...activeRealWhere,
           status: { in: [ReportStatus.Active, ReportStatus.Monitoring] },
         },
         select: {

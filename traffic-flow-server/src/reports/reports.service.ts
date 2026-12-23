@@ -2,7 +2,9 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Prisma, ReportStatus, Severity } from '@prisma/client';
 import type { SafeUser } from '../auth/types/auth.types';
 import { PrismaService } from '../prisma/prisma.service';
@@ -16,6 +18,13 @@ import { CreateReportDto } from './dto/create-report.dto';
 import { QueryReportsDto } from './dto/query-reports.dto';
 import { UpdateReportStatusDto } from './dto/update-report-status.dto';
 import { VoteReportDto } from './dto/vote-report.dto';
+import {
+  DEMO_FILL_TARGET,
+  DEMO_READONLY_MESSAGE,
+  getReportCutoffDate,
+  getReportTtlHours,
+  isReportExpired,
+} from './report-expiry';
 import type { ReportResponse } from './types/report.types';
 
 const DELAY_BY_SEVERITY: Record<Severity, string> = {
@@ -48,54 +57,82 @@ export class ReportsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly realtimeService: RealtimeService,
+    @Optional() private readonly configService?: ConfigService,
   ) {}
 
   async findAll(
     query: QueryReportsDto,
     userId?: string,
   ): Promise<ReportResponse[]> {
-    const where: Prisma.ReportWhereInput = {};
+    const cutoff = getReportCutoffDate(
+      new Date(),
+      getReportTtlHours(this.configService),
+    );
+    const baseWhere: Prisma.ReportWhereInput = {};
 
     if (query.type) {
-      where.type = query.type;
+      baseWhere.type = query.type;
     }
     if (query.status) {
-      where.status = query.status;
+      baseWhere.status = query.status;
     }
     if (query.severity) {
-      where.severity = query.severity;
+      baseWhere.severity = query.severity;
     }
     if (query.search) {
-      where.OR = [
+      baseWhere.OR = [
         { title: { contains: query.search, mode: 'insensitive' } },
         { location: { contains: query.search, mode: 'insensitive' } },
         { desc: { contains: query.search, mode: 'insensitive' } },
       ];
     }
 
-    const reports = await this.prisma.report.findMany({
-      where,
+    const realReports = await this.prisma.report.findMany({
+      where: {
+        ...baseWhere,
+        isDemo: false,
+        createdAt: { gte: cutoff },
+      },
       ...reportWithRelations,
       orderBy: { createdAt: 'desc' },
     });
 
+    let combined = realReports;
+    if (realReports.length < DEMO_FILL_TARGET) {
+      const demoNeeded = DEMO_FILL_TARGET - realReports.length;
+      const demoReports = await this.prisma.report.findMany({
+        where: {
+          ...baseWhere,
+          isDemo: true,
+        },
+        ...reportWithRelations,
+        orderBy: { createdAt: 'desc' },
+        take: demoNeeded,
+      });
+      combined = [...realReports, ...demoReports];
+    }
+
     const votesByReport = await this.getUserVotesMap(
-      reports.map((report) => report.id),
+      combined.map((report) => report.id),
       userId,
     );
 
-    return reports.map((report) =>
+    return combined.map((report) =>
       this.toResponse(report, votesByReport.get(report.id) ?? 0, userId),
     );
   }
 
   async findOne(id: string, userId?: string): Promise<ReportResponse> {
+    const cutoff = getReportCutoffDate(
+      new Date(),
+      getReportTtlHours(this.configService),
+    );
     const report = await this.prisma.report.findUnique({
       where: { id },
       ...reportWithRelations,
     });
 
-    if (!report) {
+    if (!report || isReportExpired(report, cutoff)) {
       throw new NotFoundException(`Report with id "${id}" not found.`);
     }
 
@@ -129,6 +166,7 @@ export class ReportsService {
           delay,
           verified: 1,
           upvotes: 1,
+          isDemo: false,
           authorId: userId,
         },
         ...reportWithRelations,
@@ -162,13 +200,28 @@ export class ReportsService {
     dto: UpdateReportStatusDto,
     user: Pick<SafeUser, 'id' | 'role'>,
   ): Promise<ReportResponse> {
+    const cutoff = getReportCutoffDate(
+      new Date(),
+      getReportTtlHours(this.configService),
+    );
     const existing = await this.prisma.report.findUnique({
       where: { id },
-      select: { id: true, authorId: true, delay: true, severity: true },
+      select: {
+        id: true,
+        authorId: true,
+        delay: true,
+        severity: true,
+        isDemo: true,
+        createdAt: true,
+      },
     });
 
-    if (!existing) {
+    if (!existing || isReportExpired(existing, cutoff)) {
       throw new NotFoundException(`Report with id "${id}" not found.`);
+    }
+
+    if (existing.isDemo) {
+      throw new ForbiddenException(DEMO_READONLY_MESSAGE);
     }
 
     if (existing.authorId !== user.id && user.role !== 'ADMIN') {
@@ -217,14 +270,28 @@ export class ReportsService {
     dto: VoteReportDto,
     userId: string,
   ): Promise<ReportResponse> {
+    const cutoff = getReportCutoffDate(
+      new Date(),
+      getReportTtlHours(this.configService),
+    );
     const { updated, nextVote } = await this.prisma.$transaction(async (tx) => {
       const report = await tx.report.findUnique({
         where: { id },
-        select: { id: true, upvotes: true, verified: true },
+        select: {
+          id: true,
+          upvotes: true,
+          verified: true,
+          isDemo: true,
+          createdAt: true,
+        },
       });
 
-      if (!report) {
+      if (!report || isReportExpired(report, cutoff)) {
         throw new NotFoundException(`Report with id "${id}" not found.`);
+      }
+
+      if (report.isDemo) {
+        throw new ForbiddenException(DEMO_READONLY_MESSAGE);
       }
 
       const existingVote = await tx.reportVote.findUnique({
@@ -339,6 +406,7 @@ export class ReportsService {
       delay: report.delay,
       verified: report.verified,
       upvotes: report.upvotes,
+      isDemo: report.isDemo,
       userVote,
       userSubmitted: Boolean(userId && report.authorId === userId),
       commentCount: report._count.comments,

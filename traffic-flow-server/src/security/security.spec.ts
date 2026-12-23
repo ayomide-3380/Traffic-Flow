@@ -96,6 +96,8 @@ describe('Security hardening (HTTP authorization, JWT config, throttling)', () =
             authorId: authorUser.id,
             delay: '+35 min',
             severity: Severity.SEVERE,
+            isDemo: false,
+            createdAt: new Date(),
           });
         }
         return Promise.resolve(null);

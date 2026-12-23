@@ -1,8 +1,9 @@
-import { NotFoundException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { REALTIME_EVENTS } from '../realtime/realtime.types';
+import { DEMO_READONLY_MESSAGE } from '../reports/report-expiry';
 import { CommentsService } from './comments.service';
 
 describe('CommentsService', () => {
@@ -17,6 +18,9 @@ describe('CommentsService', () => {
       create: jest.Mock;
     };
   };
+
+  const recentDate = new Date();
+  const expiredDate = new Date(Date.now() - 48 * 60 * 60 * 1000);
 
   beforeEach(async () => {
     prisma = {
@@ -43,42 +47,79 @@ describe('CommentsService', () => {
     service = module.get<CommentsService>(CommentsService);
   });
 
-  it('lists comments publicly for an existing report', async () => {
+  it('lists comments publicly for an active or demo report', async () => {
     const createdAt = new Date('2026-12-09T10:05:00Z');
-    prisma.report.findUnique.mockResolvedValue({ id: 'rep-1' });
+    prisma.report.findUnique.mockResolvedValue({
+      id: 'demo-1',
+      isDemo: true,
+      createdAt: expiredDate,
+    });
     prisma.comment.findMany.mockResolvedValue([
       {
         id: 'cmt-1',
-        reportId: 'rep-1',
-        userId: 'user-1',
-        text: 'Right lane is clear now.',
+        reportId: 'demo-1',
+        userId: 'demo-user',
+        text: 'Sample update.',
         createdAt,
         user: {
-          id: 'user-1',
-          name: 'Sarah K.',
-          avatar: 'https://i.pravatar.cc/40?img=47',
+          id: 'demo-user',
+          name: 'TrafficFlow Demo',
+          avatar: '',
         },
       },
     ]);
 
-    const comments = await service.findByReport('rep-1');
+    const comments = await service.findByReport('demo-1');
 
     expect(comments).toEqual([
       {
         id: 'cmt-1',
-        reportId: 'rep-1',
-        userId: 'user-1',
-        author: 'Sarah K.',
-        avatar: 'https://i.pravatar.cc/40?img=47',
-        text: 'Right lane is clear now.',
+        reportId: 'demo-1',
+        userId: 'demo-user',
+        author: 'TrafficFlow Demo',
+        avatar: '',
+        text: 'Sample update.',
         createdAt,
       },
     ]);
   });
 
-  it('creates a comment for an authenticated user', async () => {
+  it('returns 404 when reading or posting comments on an expired non-demo report', async () => {
+    prisma.report.findUnique.mockResolvedValue({
+      id: 'exp-1',
+      isDemo: false,
+      createdAt: expiredDate,
+    });
+
+    await expect(service.findByReport('exp-1')).rejects.toThrow(
+      NotFoundException,
+    );
+    await expect(
+      service.create('exp-1', { text: 'Hello' }, 'user-1'),
+    ).rejects.toThrow(NotFoundException);
+  });
+
+  it('blocks posting comments on a demo report with 403 "This is a sample report."', async () => {
+    prisma.report.findUnique.mockResolvedValue({
+      id: 'demo-1',
+      isDemo: true,
+      createdAt: expiredDate,
+    });
+
+    await expect(
+      service.create('demo-1', { text: 'Hello' }, 'user-1'),
+    ).rejects.toThrow(new ForbiddenException(DEMO_READONLY_MESSAGE));
+    expect(prisma.comment.create).not.toHaveBeenCalled();
+    expect(realtimeService.emit).not.toHaveBeenCalled();
+  });
+
+  it('creates a comment for an authenticated user on an active non-demo report', async () => {
     const createdAt = new Date('2026-12-09T10:10:00Z');
-    prisma.report.findUnique.mockResolvedValue({ id: 'rep-1' });
+    prisma.report.findUnique.mockResolvedValue({
+      id: 'rep-1',
+      isDemo: false,
+      createdAt: recentDate,
+    });
     prisma.comment.create.mockResolvedValue({
       id: 'cmt-2',
       reportId: 'rep-1',
@@ -88,7 +129,7 @@ describe('CommentsService', () => {
       user: {
         id: 'user-2',
         name: 'Alex Mercer',
-        avatar: 'https://i.pravatar.cc/120?img=8',
+        avatar: '',
       },
       report: {
         _count: {
@@ -108,7 +149,7 @@ describe('CommentsService', () => {
       reportId: 'rep-1',
       userId: 'user-2',
       author: 'Alex Mercer',
-      avatar: 'https://i.pravatar.cc/120?img=8',
+      avatar: '',
       text: 'Expect 15m delay.',
       createdAt,
     });
@@ -123,7 +164,11 @@ describe('CommentsService', () => {
   });
 
   it('does not emit comment:created when DB write fails', async () => {
-    prisma.report.findUnique.mockResolvedValue({ id: 'rep-1' });
+    prisma.report.findUnique.mockResolvedValue({
+      id: 'rep-1',
+      isDemo: false,
+      createdAt: recentDate,
+    });
     prisma.comment.create.mockRejectedValue(new Error('DB write error'));
 
     await expect(

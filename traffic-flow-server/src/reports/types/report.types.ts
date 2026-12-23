@@ -21,6 +21,7 @@ export interface ReportResponse {
   delay: string;
   verified: number;
   upvotes: number;
+  isDemo: boolean;
   userVote: 1 | -1 | 0;
   userSubmitted: boolean;
   commentCount: number;

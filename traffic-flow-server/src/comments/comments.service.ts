@@ -1,10 +1,22 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import {
   REALTIME_EVENTS,
   type CommentCreatedPayload,
 } from '../realtime/realtime.types';
+import {
+  DEMO_READONLY_MESSAGE,
+  getReportCutoffDate,
+  getReportTtlHours,
+  isReportExpired,
+} from '../reports/report-expiry';
 import { CreateCommentDto } from './dto/create-comment.dto';
 import type { CommentResponse } from './types/comment.types';
 
@@ -13,15 +25,20 @@ export class CommentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly realtimeService: RealtimeService,
+    @Optional() private readonly configService?: ConfigService,
   ) {}
 
   async findByReport(reportId: string): Promise<CommentResponse[]> {
+    const cutoff = getReportCutoffDate(
+      new Date(),
+      getReportTtlHours(this.configService),
+    );
     const report = await this.prisma.report.findUnique({
       where: { id: reportId },
-      select: { id: true },
+      select: { id: true, isDemo: true, createdAt: true },
     });
 
-    if (!report) {
+    if (!report || isReportExpired(report, cutoff)) {
       throw new NotFoundException(`Report with id "${reportId}" not found.`);
     }
 
@@ -55,13 +72,21 @@ export class CommentsService {
     dto: CreateCommentDto,
     userId: string,
   ): Promise<CommentResponse> {
+    const cutoff = getReportCutoffDate(
+      new Date(),
+      getReportTtlHours(this.configService),
+    );
     const report = await this.prisma.report.findUnique({
       where: { id: reportId },
-      select: { id: true },
+      select: { id: true, isDemo: true, createdAt: true },
     });
 
-    if (!report) {
+    if (!report || isReportExpired(report, cutoff)) {
       throw new NotFoundException(`Report with id "${reportId}" not found.`);
+    }
+
+    if (report.isDemo) {
+      throw new ForbiddenException(DEMO_READONLY_MESSAGE);
     }
 
     const comment = await this.prisma.comment.create({

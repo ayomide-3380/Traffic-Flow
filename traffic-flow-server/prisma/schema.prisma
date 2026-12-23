@@ -60,6 +60,7 @@ model Report {
   delay          String
   verified       Int          @default(1)
   upvotes        Int          @default(1)
+  isDemo         Boolean      @default(false)
   authorId       String?
   author         User?        @relation(fields: [authorId], references: [id], onDelete: SetNull)
   votes          ReportVote[]
@@ -70,6 +71,7 @@ model Report {
   @@index([status])
   @@index([type])
   @@index([createdAt])
+  @@index([isDemo])
 }
 
 model ReportVote {

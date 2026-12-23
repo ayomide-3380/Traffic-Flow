@@ -16,7 +16,11 @@ describe('Public browse vs authenticated contribution guards', () => {
     user: { findUnique: jest.fn() },
     report: {
       findMany: jest.fn().mockResolvedValue([]),
-      findUnique: jest.fn().mockResolvedValue({ id: 'rep-1' }),
+      findUnique: jest.fn().mockResolvedValue({
+        id: 'rep-1',
+        isDemo: false,
+        createdAt: new Date(),
+      }),
     },
     reportVote: { findMany: jest.fn().mockResolvedValue([]) },
     comment: { findMany: jest.fn().mockResolvedValue([]) },
