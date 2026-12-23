@@ -56,6 +56,45 @@ Traffic-Flow/
 
 ---
 
+## Setup
+
+Quick setup for running both `traffic-flow-server` and `traffic-flow-client` locally:
+
+1. **Install dependencies:**
+   ```bash
+   cd traffic-flow-server && npm install
+   cd ../traffic-flow-client && npm install
+   ```
+2. **Configure environment variables:**
+   Copy `traffic-flow-server/.env.example` to `traffic-flow-server/.env` and fill in your values.
+   - Server variable names (`traffic-flow-server/.env`):
+     - `DATABASE_URL`
+     - `JWT_SECRET`
+     - `JWT_EXPIRES_IN`
+     - `PORT`
+     - `CORS_ORIGIN`
+   - Optional client variable names (`traffic-flow-client/.env`):
+     - `VITE_API_URL`
+     - `VITE_SOCKET_URL`
+3. **Run database migrations & seed initial incidents:**
+   ```bash
+   cd traffic-flow-server
+   npx prisma migrate dev
+   npm run prisma:seed
+   ```
+4. **Start the backend & frontend dev servers:**
+   ```bash
+   # Terminal 1 (API + Socket.IO)
+   cd traffic-flow-server
+   npm run start:dev
+
+   # Terminal 2 (Vite client)
+   cd traffic-flow-client
+   npm run dev
+   ```
+
+---
+
 ## Getting Started
 
 ### Prerequisites
