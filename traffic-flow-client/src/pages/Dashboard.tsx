@@ -15,6 +15,7 @@ import { useNavigate } from 'react-router-dom'
 import { Layout } from '../components/Layout'
 import { LiveStatusBadge } from '../components/LiveStatusBadge'
 import { useAppState } from '../context/appState'
+import { usePageMeta } from '../hooks/usePageMeta'
 import { useRealtime } from '../hooks/useRealtime'
 import {
   getInitialUserCoords,
@@ -40,6 +41,10 @@ const CORRIDORS = [
 const MEANINGFUL_MOVE_KM = 0.1
 
 export default function Dashboard() {
+  usePageMeta(
+    'Live Traffic Map — TrafficFlow',
+    'Interactive satellite and roadmap traffic view with your live location, nearby incidents, and real-time road updates.',
+  )
   const [mapCoords, setMapCoords] = useState<Coordinates>(() => getInitialUserCoords())
 
   const handleCoordsChange = useCallback((nextCoords: Coordinates) => {

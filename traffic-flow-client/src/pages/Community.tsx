@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import { Layout } from '../components/Layout'
 import { LiveStatusBadge } from '../components/LiveStatusBadge'
+import { usePageMeta } from '../hooks/usePageMeta'
 import { useRealtime } from '../hooks/useRealtime'
 import {
   addComment,
@@ -47,6 +48,10 @@ const FILTER_TABS: { label: string; type: 'All' | IncidentType }[] = [
 ]
 
 export default function Community() {
+  usePageMeta(
+    'Community Watch — TrafficFlow',
+    'Browse live community-verified traffic incidents, vote on accuracy, report road hazards, and join real-time discussions.',
+  )
   return (
     <Layout>
       <MainArea />

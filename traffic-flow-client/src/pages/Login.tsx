@@ -2,9 +2,14 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Eye, EyeOff, Navigation, Mail, Lock, AlertCircle, CheckCircle, X } from 'lucide-react'
 import { useAppState } from '../context/appState'
+import { usePageMeta } from '../hooks/usePageMeta'
 import { api } from '../lib/api'
 
 export default function Login() {
+  usePageMeta(
+    'Sign In — TrafficFlow',
+    'Sign in to your TrafficFlow account to report incidents, vote, comment, and save your preferences.',
+  )
   const navigate = useNavigate()
   const { updateProfile } = useAppState()
 

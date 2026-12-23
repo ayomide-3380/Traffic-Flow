@@ -7,6 +7,7 @@ import {
 import { Link, useNavigate } from 'react-router-dom'
 import { useTheme } from '../context/theme'
 import { useAppState } from '../context/appState'
+import { usePageMeta } from '../hooks/usePageMeta'
 
 const STATS = [
   { value: '2.4M', label: 'Active Drivers' },
@@ -71,6 +72,10 @@ const FOOTER_CONTENT: Record<string, string> = {
 }
 
 export default function Landing() {
+  usePageMeta(
+    'TrafficFlow — Avoid Traffic Before You Get Stuck',
+    'Harness real-time urban traffic intelligence with live incident alerts, community-verified road reports, route planning, and analytics.',
+  )
   const { theme, toggleTheme } = useTheme()
   const [query, setQuery] = useState('')
   const [footerModal, setFooterModal] = useState<string | null>(null)
@@ -88,7 +93,7 @@ export default function Landing() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
           <div className="bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-2xl max-w-md w-full p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-3">
-              <h3 className="text-base font-bold text-[#0F172A] dark:text-[#F8FAFC]">{footerModal}</h3>
+              <h2 className="text-base font-bold text-[#0F172A] dark:text-[#F8FAFC]">{footerModal}</h2>
               <button
                 onClick={() => setFooterModal(null)}
                 aria-label="Close modal"
@@ -114,7 +119,6 @@ export default function Landing() {
 }
 
 function Navbar({ theme, toggleTheme }: { theme: string; toggleTheme: () => void }) {
-  const navigate = useNavigate()
   const { profile, notifications } = useAppState()
   const unreadCount = notifications.filter(n => !n.read).length
 
@@ -154,8 +158,8 @@ function Navbar({ theme, toggleTheme }: { theme: string; toggleTheme: () => void
             {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
           </button>
 
-          <button
-            onClick={() => navigate('/reports')}
+          <Link
+            to="/reports"
             className="relative hidden sm:block p-2 rounded-full text-gray-300 hover:text-white hover:bg-white/10 transition-all"
             aria-label="Notifications"
             title="View live reports"
@@ -164,15 +168,15 @@ function Navbar({ theme, toggleTheme }: { theme: string; toggleTheme: () => void
             {unreadCount > 0 && (
               <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#EF4444]" />
             )}
-          </button>
-          <button
-            onClick={() => navigate('/profile')}
+          </Link>
+          <Link
+            to="/profile"
             className="hidden sm:block p-2 rounded-full text-gray-300 hover:text-white hover:bg-white/10 transition-all"
             aria-label="Settings"
             title="Profile & Settings"
           >
             <Settings size={18} />
-          </button>
+          </Link>
 
           <Link
             to="/dashboard"
@@ -318,13 +322,13 @@ function Hero({ query, setQuery }: { query: string; setQuery: (v: string) => voi
             </Link>
           </div>
 
-          <button
-            onClick={() => navigate('/dashboard')}
-            className="flex items-center gap-2 text-gray-400 hover:text-white text-sm transition-colors mx-auto"
+          <Link
+            to="/dashboard"
+            className="inline-flex items-center gap-2 text-gray-400 hover:text-white text-sm transition-colors mx-auto"
           >
             <Eye size={14} />
             View Live Traffic Map
-          </button>
+          </Link>
         </div>
 
         {/* Right floating indicators */}
@@ -518,7 +522,7 @@ function TestimonialsSection() {
               <div className="flex items-center gap-3">
                 <img
                   src={t.avatar}
-                  alt={t.name}
+                  alt={`${t.name}, ${t.role}`}
                   className="w-11 h-11 rounded-full object-cover shrink-0 ring-2 ring-[#E2E8F0] dark:ring-[#334155]"
                 />
                 <div>

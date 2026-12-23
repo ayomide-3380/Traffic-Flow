@@ -6,6 +6,7 @@ import {
 import { useSearchParams } from 'react-router-dom'
 import { Layout } from '../components/Layout'
 import { useAppState } from '../context/appState'
+import { usePageMeta } from '../hooks/usePageMeta'
 
 const PRESET_ROUTES = [
   { origin: 'Shibuya Station', destination: 'Tokyo Big Sight', label: 'Tokyo Route' },
@@ -92,6 +93,10 @@ function estimateRoutes(
 }
 
 export default function RoutePlanning() {
+  usePageMeta(
+    'Route Planner — TrafficFlow',
+    'Compare fastest, shortest, eco, and toll-free routes with departure time estimates and live map previews.',
+  )
   const [searchParams] = useSearchParams()
   return (
     <Layout>

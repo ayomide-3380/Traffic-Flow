@@ -19,6 +19,7 @@ import {
 } from 'lucide-react'
 import { Layout } from '../components/Layout'
 import { LiveStatusBadge } from '../components/LiveStatusBadge'
+import { usePageMeta } from '../hooks/usePageMeta'
 import { useRealtime } from '../hooks/useRealtime'
 import {
   ApiError,
@@ -76,6 +77,10 @@ function matchesFilters(
 }
 
 export default function TrafficReports() {
+  usePageMeta(
+    'Traffic Reports — TrafficFlow',
+    'Search and filter live traffic incidents by status, type, and severity with real-time updates.',
+  )
   return (
     <Layout>
       <MainArea />

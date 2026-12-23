@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import { Layout } from '../components/Layout'
 import { LiveStatusBadge } from '../components/LiveStatusBadge'
+import { usePageMeta } from '../hooks/usePageMeta'
 import { useRealtime } from '../hooks/useRealtime'
 import {
   getAnalytics,
@@ -46,6 +47,10 @@ const SEVERITY_COLOR: Record<Severity, string> = {
 }
 
 export default function Analytics() {
+  usePageMeta(
+    'Traffic Analytics — TrafficFlow',
+    'Explore live traffic analytics, peak congestion hours, weekly incident trends, and top reported locations.',
+  )
   return (
     <Layout>
       <MainArea />

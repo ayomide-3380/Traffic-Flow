@@ -2,9 +2,14 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Eye, EyeOff, Navigation, Mail, Lock, User, AlertCircle, CheckCircle } from 'lucide-react'
 import { useAppState } from '../context/appState'
+import { usePageMeta } from '../hooks/usePageMeta'
 import { api } from '../lib/api'
 
 export default function Register() {
+  usePageMeta(
+    'Create Account — TrafficFlow',
+    'Create a free TrafficFlow account to report live traffic incidents, vote, and contribute to Community Watch.',
+  )
   const navigate = useNavigate()
   const { updateProfile } = useAppState()
   const [name,        setName]        = useState('')

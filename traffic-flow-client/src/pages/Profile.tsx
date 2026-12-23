@@ -16,6 +16,7 @@ import {
 import { Layout } from '../components/Layout'
 import { useAppState, type MapStyleOption } from '../context/appState'
 import { useTheme } from '../context/theme'
+import { usePageMeta } from '../hooks/usePageMeta'
 import {
   ApiError,
   clearAuth,
@@ -51,6 +52,10 @@ function Toggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void 
 }
 
 export default function Profile() {
+  usePageMeta(
+    'Profile & Preferences — TrafficFlow',
+    'Manage your TrafficFlow account details, map style, push notifications, and delay alert threshold.',
+  )
   if (!getToken()) {
     return <Navigate to="/login" replace />
   }
