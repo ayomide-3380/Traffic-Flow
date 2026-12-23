@@ -83,18 +83,18 @@ function MapArea({ mapCoords, status, accuracyMeters, onRetry }: MapAreaProps) {
 
   return (
     <div className="flex-1 relative overflow-hidden bg-[#090e18]">
-      {/* Location status bar */}
-      <div className="absolute top-4 left-4 right-4 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
-        <div className="pointer-events-auto inline-flex flex-wrap items-center gap-2 bg-black/75 backdrop-blur-md border border-white/15 rounded-xl px-3.5 py-2 text-xs text-white shadow-lg">
+      {/* Location status bar — single non-overlapping row */}
+      <div className="absolute top-3 left-3 right-3 z-20 flex items-center gap-2 pointer-events-none">
+        <div className="pointer-events-auto flex-1 min-w-0 inline-flex items-center gap-2 bg-black/75 backdrop-blur-md border border-white/15 rounded-xl px-3 min-h-[40px] text-xs text-white shadow-lg overflow-hidden">
           {status === 'locating' ? (
             <>
               <Loader2 size={13} className="text-[#3B82F6] animate-spin shrink-0" />
-              <span className="text-gray-200">Locating…</span>
+              <span className="text-gray-200 truncate">Locating…</span>
             </>
           ) : status === 'granted' ? (
             <>
               <span className="w-2 h-2 rounded-full bg-[#22C55E] shrink-0" />
-              <span className="text-gray-100 font-medium">
+              <span className="text-gray-100 font-medium truncate">
                 {accuracyMeters !== null
                   ? `Using your location (±${accuracyMeters} m)`
                   : 'Using your location'}
@@ -103,16 +103,19 @@ function MapArea({ mapCoords, status, accuracyMeters, onRetry }: MapAreaProps) {
           ) : (
             <>
               <span className="w-2 h-2 rounded-full bg-[#EAB308] shrink-0" />
-              <span className="text-amber-200">
-                Location blocked. Showing Lagos. Allow location in your browser settings
+              <span className="text-amber-200 truncate" title="Location blocked. Showing Lagos. Allow location in your browser settings">
+                <span className="sm:hidden">Showing Lagos (location blocked)</span>
+                <span className="hidden sm:inline">
+                  Location blocked. Showing Lagos. Allow location in your browser settings
+                </span>
               </span>
               <button
                 type="button"
                 onClick={onRetry}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-[11px] font-semibold text-white transition-colors"
+                className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-[11px] font-semibold text-white transition-colors"
               >
                 <RefreshCw size={11} />
-                Try again
+                <span className="hidden sm:inline">Try again</span>
               </button>
             </>
           )}
@@ -122,19 +125,24 @@ function MapArea({ mapCoords, status, accuracyMeters, onRetry }: MapAreaProps) {
           type="button"
           onClick={onRetry}
           disabled={status === 'locating'}
-          className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-black/75 hover:bg-black/90 backdrop-blur-md border border-white/15 text-xs font-semibold text-white disabled:opacity-60 transition-colors shadow-lg"
+          aria-label="Use my location"
+          title="Use my location"
+          className="pointer-events-auto shrink-0 inline-flex items-center justify-center gap-1.5 min-w-[40px] min-h-[40px] sm:px-3 rounded-xl bg-black/75 hover:bg-black/90 backdrop-blur-md border border-white/15 text-xs font-semibold text-white disabled:opacity-60 transition-colors shadow-lg"
         >
-          <Navigation size={13} className="text-[#3B82F6]" />
-          Use my location
+          <Navigation size={14} className="text-[#3B82F6] shrink-0" />
+          <span className="hidden sm:inline whitespace-nowrap">Use my location</span>
         </button>
       </div>
 
-      <iframe
-        title="Traffic Map"
-        src={mapSrc}
-        className="w-full h-full border-0"
-        allowFullScreen
-      />
+      {/* Crop only the top strip (Google's grey info card) while keeping the bottom attribution visible */}
+      <div className="absolute inset-0 overflow-hidden">
+        <iframe
+          title="Traffic Map"
+          src={mapSrc}
+          className="w-full border-0 -mt-[68px] h-[calc(100%+68px)]"
+          allowFullScreen
+        />
+      </div>
 
       <div className="absolute inset-0 bg-[#0a0f1a]/20 pointer-events-none z-10" />
 

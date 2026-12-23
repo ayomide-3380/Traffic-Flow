@@ -2,7 +2,7 @@ import { useState } from 'react'
 import {
   AlertTriangle, BarChart2, Clock, Eye, LogIn, Menu,
   Monitor, Moon, Navigation, Search, Settings, Sun,
-  TrendingUp, Truck, User, Users, X,
+  TrendingUp, Truck, Users, X,
 } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useTheme } from '../context/theme'
@@ -131,8 +131,8 @@ function Navbar({ theme, toggleTheme }: { theme: string; toggleTheme: () => void
 
   return (
     <>
-      <nav className="fixed top-0 left-0 right-0 z-50 flex items-center justify-between px-6 py-4 backdrop-blur-sm bg-black/25">
-        <Link to="/" className="text-xl font-bold text-white tracking-tight">
+      <nav className="fixed top-0 left-0 right-0 z-50 flex items-center justify-between gap-2 px-4 sm:px-6 py-3 sm:py-4 backdrop-blur-sm bg-black/25">
+        <Link to="/" className="text-lg sm:text-xl font-bold text-white tracking-tight shrink-0">
           TrafficFlow
         </Link>
 
@@ -141,17 +141,18 @@ function Navbar({ theme, toggleTheme }: { theme: string; toggleTheme: () => void
             <Link
               key={label}
               to={to}
-              className="text-sm text-gray-300 hover:text-white transition-colors duration-200"
+              className="text-sm text-gray-300 hover:text-white transition-colors duration-200 whitespace-nowrap"
             >
               {label}
             </Link>
           ))}
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           <button
+            type="button"
             onClick={toggleTheme}
-            className="p-2 rounded-full text-gray-300 hover:text-white hover:bg-white/10 transition-all"
+            className="w-10 h-10 shrink-0 flex items-center justify-center rounded-full text-gray-300 hover:text-white hover:bg-white/10 transition-all"
             aria-label="Toggle theme"
           >
             {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
@@ -161,7 +162,7 @@ function Navbar({ theme, toggleTheme }: { theme: string; toggleTheme: () => void
             <>
               <Link
                 to="/profile"
-                className="hidden sm:block p-2 rounded-full text-gray-300 hover:text-white hover:bg-white/10 transition-all"
+                className="hidden md:flex w-10 h-10 shrink-0 items-center justify-center rounded-full text-gray-300 hover:text-white hover:bg-white/10 transition-all"
                 aria-label="Settings"
                 title="Profile & Settings"
               >
@@ -169,37 +170,33 @@ function Navbar({ theme, toggleTheme }: { theme: string; toggleTheme: () => void
               </Link>
               <Link
                 to="/profile"
+                aria-label="Open profile"
                 title={user.name}
-                className="w-8 h-8 rounded-full bg-[#2563EB] hover:bg-blue-500 flex items-center justify-center text-xs font-bold text-white mx-1 transition-colors overflow-hidden"
+                className="w-10 h-10 shrink-0 rounded-full flex items-center justify-center hover:bg-white/10 transition-colors"
               >
-                {user.avatar ? (
-                  <img src={user.avatar} alt={user.name} className="w-full h-full object-cover" />
-                ) : (
-                  user.name.trim().charAt(0).toUpperCase() || 'U'
-                )}
+                <span className="w-8 h-8 rounded-full bg-[#2563EB] flex items-center justify-center text-xs font-bold text-white overflow-hidden">
+                  {user.avatar ? (
+                    <img src={user.avatar} alt={user.name} className="w-full h-full object-cover" />
+                  ) : (
+                    user.name.trim().charAt(0).toUpperCase() || 'U'
+                  )}
+                </span>
               </Link>
             </>
           ) : (
-            <div className="flex items-center gap-1.5 mx-1">
-              <span
-                className="w-8 h-8 rounded-full bg-white/10 border border-white/20 flex items-center justify-center text-gray-200"
-                aria-hidden="true"
-              >
-                <User size={15} />
-              </span>
-              <Link
-                to="/login"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-xs font-semibold text-white transition-colors whitespace-nowrap"
-              >
-                <LogIn size={13} />
-                Sign in
-              </Link>
-            </div>
+            <Link
+              to="/login"
+              className="shrink-0 inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3 rounded-lg bg-[#2563EB] hover:bg-blue-500 text-xs font-semibold text-white transition-colors whitespace-nowrap"
+            >
+              <LogIn size={13} className="shrink-0" />
+              Sign in
+            </Link>
           )}
 
           <button
+            type="button"
             onClick={() => setMenuOpen(prev => !prev)}
-            className="md:hidden p-2 rounded-full text-gray-300 hover:text-white hover:bg-white/10 transition-all"
+            className="md:hidden w-10 h-10 shrink-0 flex items-center justify-center rounded-full text-gray-300 hover:text-white hover:bg-white/10 transition-all"
             aria-label={menuOpen ? 'Close menu' : 'Open menu'}
           >
             {menuOpen ? <X size={20} /> : <Menu size={20} />}

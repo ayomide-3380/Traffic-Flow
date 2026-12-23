@@ -136,7 +136,7 @@ function MainArea({ searchParams }: { searchParams: URLSearchParams }) {
       </div>
 
       {/* Floating route panel */}
-      <div className="absolute top-4 left-4 bottom-16 z-20 w-[360px] max-w-[calc(100vw-2rem)] overflow-y-auto flex flex-col gap-3 pr-1">
+      <div className="absolute top-16 sm:top-4 left-4 bottom-20 sm:bottom-16 z-20 w-[360px] max-w-[calc(100vw-2rem)] overflow-y-auto flex flex-col gap-3 pr-1">
         <div className="bg-white/95 dark:bg-[#1E293B]/95 backdrop-blur-md border border-[#E2E8F0] dark:border-[#334155] rounded-2xl p-5 shadow-2xl">
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center gap-2">

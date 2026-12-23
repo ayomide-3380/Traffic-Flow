@@ -371,9 +371,9 @@ function MainArea() {
     <div className="flex-1 overflow-hidden flex flex-col lg:flex-row gap-0 relative">
       {/* Left: Community Watch panel */}
       <div className="flex-1 overflow-y-auto p-6">
-        <div className="bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-2xl p-5 mb-4">
-          <div className="flex items-start justify-between gap-3 mb-1">
-            <div>
+        <div className="bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] rounded-2xl p-4 sm:p-5 mb-4">
+          <div className="flex flex-wrap items-start justify-between gap-3 mb-1">
+            <div className="min-w-0">
               <div className="flex items-center gap-2.5 flex-wrap">
                 <h2 className="text-xl font-bold text-[#0F172A] dark:text-[#F8FAFC]">
                   Community Watch
