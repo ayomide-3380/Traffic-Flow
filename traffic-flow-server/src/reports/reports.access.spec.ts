@@ -25,7 +25,11 @@ describe('Public browse vs authenticated contribution guards', () => {
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
-        ConfigModule.forRoot({ isGlobal: true }),
+        ConfigModule.forRoot({
+          isGlobal: true,
+          ignoreEnvFile: true,
+          load: [() => ({ JWT_SECRET: 'test-only-jwt-secret-access-spec' })],
+        }),
         PrismaModule,
         AuthModule,
         ReportsModule,

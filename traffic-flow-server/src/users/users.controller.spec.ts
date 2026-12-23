@@ -41,7 +41,11 @@ describe('PATCH /users/me', () => {
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
-        ConfigModule.forRoot({ isGlobal: true }),
+        ConfigModule.forRoot({
+          isGlobal: true,
+          ignoreEnvFile: true,
+          load: [() => ({ JWT_SECRET: 'test-only-jwt-secret-users-spec' })],
+        }),
         PrismaModule,
         AuthModule,
         UsersModule,

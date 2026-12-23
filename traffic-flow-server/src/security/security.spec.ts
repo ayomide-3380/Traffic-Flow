@@ -1,14 +1,17 @@
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { ValidationPipe } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { IncidentType, ReportStatus, Severity } from '@prisma/client';
 import request from 'supertest';
-import type { App } from 'supertest/types';
+import { AppController } from '../app.controller';
+import { AppService } from '../app.service';
 import { AuthModule } from '../auth/auth.module';
 import { AppThrottlerGuard } from '../common/guards/app-throttler.guard';
+import { validateEnv } from '../config/env.validation';
 import { PrismaModule } from '../prisma/prisma.module';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeModule } from '../realtime/realtime.module';
@@ -71,7 +74,7 @@ describe('Security hardening (HTTP authorization, JWT config, throttling)', () =
     updatedAt: new Date('2026-12-09T10:00:00Z'),
   };
 
-  let app: INestApplication<App>;
+  let app: NestExpressApplication;
   let authorToken: string;
   let otherToken: string;
   let adminToken: string;
@@ -131,17 +134,20 @@ describe('Security hardening (HTTP authorization, JWT config, throttling)', () =
         ReportsModule,
       ],
       providers: [
+        AppService,
         {
           provide: APP_GUARD,
           useClass: AppThrottlerGuard,
         },
       ],
+      controllers: [AppController],
     })
       .overrideProvider(PrismaService)
       .useValue(prismaMock)
       .compile();
 
-    app = moduleRef.createNestApplication();
+    app = moduleRef.createNestApplication<NestExpressApplication>();
+    app.set('trust proxy', 1);
     app.useGlobalPipes(
       new ValidationPipe({
         whitelist: true,
@@ -219,21 +225,53 @@ describe('Security hardening (HTTP authorization, JWT config, throttling)', () =
       .expect(404);
   });
 
-  it('enforces 5 requests/minute rate limit (429) on POST /auth/login', async () => {
+  it('enforces 5 requests/minute rate limit (429) per X-Forwarded-For IP when trust proxy is enabled', async () => {
+    const clientIp = '203.0.113.10';
     for (let i = 0; i < 5; i += 1) {
       await request(app.getHttpServer())
         .post('/auth/login')
+        .set('X-Forwarded-For', clientIp)
         .send({ email: 'nobody@trafficflow.io', password: 'wrong-password' })
         .expect(401);
     }
 
     const throttled = await request(app.getHttpServer())
       .post('/auth/login')
+      .set('X-Forwarded-For', clientIp)
       .send({ email: 'nobody@trafficflow.io', password: 'wrong-password' })
       .expect(429);
 
     expect((throttled.body as { message?: string }).message).toContain(
       'Too many requests',
+    );
+
+    // Different proxied visitor IP must still have its own independent quota
+    await request(app.getHttpServer())
+      .post('/auth/login')
+      .set('X-Forwarded-For', '203.0.113.11')
+      .send({ email: 'nobody@trafficflow.io', password: 'wrong-password' })
+      .expect(401);
+  });
+
+  it('exempts GET /health from rate limiting and returns ok without DB calls', async () => {
+    for (let i = 0; i < 10; i += 1) {
+      const res = await request(app.getHttpServer())
+        .get('/health')
+        .set('X-Forwarded-For', '203.0.113.10')
+        .expect(200);
+      expect(res.body).toMatchObject({ status: 'ok' });
+    }
+  });
+
+  it('fails fast with a clear message when DATABASE_URL or JWT_SECRET is missing', () => {
+    expect(() => validateEnv({})).toThrow(
+      'Missing required environment variable(s): DATABASE_URL, JWT_SECRET',
+    );
+    expect(() =>
+      validateEnv({ DATABASE_URL: 'postgresql://localhost/db' }),
+    ).toThrow('Missing required environment variable(s): JWT_SECRET');
+    expect(() => validateEnv({ JWT_SECRET: 'secret' })).toThrow(
+      'Missing required environment variable(s): DATABASE_URL',
     );
   });
 

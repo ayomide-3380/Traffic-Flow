@@ -1,3 +1,5 @@
+import type { CorsOptions } from '@nestjs/common/interfaces/external/cors-options.interface';
+
 export const DEFAULT_CORS_ORIGINS = [
   'http://localhost:5173',
   'http://localhost:4173',
@@ -5,21 +7,35 @@ export const DEFAULT_CORS_ORIGINS = [
 
 export function getCorsOrigins(): string[] {
   const raw = process.env.CORS_ORIGIN;
-  if (!raw) {
+  const configured = raw
+    ? raw
+        .split(',')
+        .map((origin) => origin.trim())
+        .filter(Boolean)
+    : [];
+
+  if (configured.length === 0) {
     return DEFAULT_CORS_ORIGINS;
   }
 
-  const parsed = raw
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean);
+  if (process.env.NODE_ENV !== 'production') {
+    return Array.from(new Set([...configured, ...DEFAULT_CORS_ORIGINS]));
+  }
 
-  return parsed.length > 0 ? parsed : DEFAULT_CORS_ORIGINS;
+  return configured;
 }
 
-export function getCorsOptions() {
+export function getCorsOptions(): CorsOptions {
   return {
-    origin: getCorsOrigins(),
+    origin: (requestOrigin, callback) => {
+      if (!requestOrigin) {
+        callback(null, true);
+        return;
+      }
+
+      const allowed = getCorsOrigins();
+      callback(null, allowed.includes(requestOrigin));
+    },
     credentials: true,
   };
 }

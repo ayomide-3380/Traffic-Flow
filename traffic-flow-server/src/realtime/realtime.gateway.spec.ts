@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import { GATEWAY_OPTIONS, MESSAGE_MAPPING_METADATA } from '@nestjs/websockets/constants';
 import { Test, TestingModule } from '@nestjs/testing';
-import { getCorsOptions } from '../config/cors.config';
+import { getCorsOrigins } from '../config/cors.config';
 import { RealtimeGateway } from './realtime.gateway';
 import { RealtimeService } from './realtime.service';
 import { REALTIME_EVENTS } from './realtime.types';
@@ -23,14 +23,51 @@ describe('RealtimeGateway & RealtimeService', () => {
     const gatewayOptions = Reflect.getMetadata(
       GATEWAY_OPTIONS,
       RealtimeGateway,
-    ) as { cors?: { origin?: unknown; credentials?: boolean } };
+    ) as {
+      cors?: {
+        origin?: (
+          origin: string | undefined,
+          cb: (err: Error | null, allow?: boolean) => void,
+        ) => void;
+        credentials?: boolean;
+      };
+    };
 
-    expect(gatewayOptions?.cors).toEqual(getCorsOptions());
-    expect(gatewayOptions?.cors?.origin).not.toBe('*');
-    expect(gatewayOptions?.cors?.origin).toEqual([
-      'http://localhost:5173',
-      'http://localhost:4173',
-    ]);
+    expect(gatewayOptions?.cors?.credentials).toBe(true);
+    expect(typeof gatewayOptions?.cors?.origin).toBe('function');
+
+    const prevCors = process.env.CORS_ORIGIN;
+    const prevEnv = process.env.NODE_ENV;
+    process.env.CORS_ORIGIN = 'https://app.example.com, https://admin.example.com';
+    process.env.NODE_ENV = 'development';
+
+    try {
+      expect(getCorsOrigins()).toEqual([
+        'https://app.example.com',
+        'https://admin.example.com',
+        'http://localhost:5173',
+        'http://localhost:4173',
+      ]);
+
+      const checkOrigin = gatewayOptions.cors!.origin!;
+      checkOrigin('https://app.example.com', (err, allow) => {
+        expect(err).toBeNull();
+        expect(allow).toBe(true);
+      });
+      checkOrigin('http://localhost:5173', (err, allow) => {
+        expect(err).toBeNull();
+        expect(allow).toBe(true);
+      });
+      checkOrigin('https://evil.example.com', (err, allow) => {
+        expect(err).toBeNull();
+        expect(allow).toBe(false);
+      });
+    } finally {
+      if (prevCors === undefined) delete process.env.CORS_ORIGIN;
+      else process.env.CORS_ORIGIN = prevCors;
+      if (prevEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = prevEnv;
+    }
   });
 
   it('does not expose any @SubscribeMessage handlers on the gateway', () => {
